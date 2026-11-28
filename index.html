@@ -1904,6 +1904,29 @@
     try { speciesColours = JSON.parse(localStorage.getItem('fc-treemap-species-colours') || '{}'); } catch(e) {}
   }
 
+  // Any CSS colour the live scheme produces (hsl(...) or #hex) as #rrggbb,
+  // which the hex box and <input type="color"> need.
+  function colourToHex(c) {
+    if (!c) return '#888888';
+    if (/^#[0-9a-f]{6}$/i.test(c)) return c.toLowerCase();
+    const m = c.match(/^hsl\(\s*([\d.]+)\s*,\s*([\d.]+)%\s*,\s*([\d.]+)%\s*\)$/i);
+    if (!m) return '#888888';
+    const h = +m[1], s = m[2] / 100, l = m[3] / 100;
+    const a = s * Math.min(l, 1 - l);
+    const f = n => {
+      const k = (n + h / 30) % 12;
+      const v = l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+      return Math.round(v * 255).toString(16).padStart(2, '0');
+    };
+    return `#${f(0)}${f(8)}${f(4)}`;
+  }
+
+  // The colour the tool shows for a species: one picked in the tool if any,
+  // otherwise the live colour from buildColourMap.
+  function toolColour(sciName) {
+    return speciesColours.hasOwnProperty(sciName) ? speciesColours[sciName] : colourToHex(masterColourMap.get(sciName));
+  }
+
   function buildColourTool(trees) {
     const panel = document.createElement('div');
     panel.id = 'colour-tool';
@@ -1919,7 +1942,7 @@
 
     const list = document.getElementById('ct-list');
     sciNames.forEach(name => {
-      const hex = speciesColours.hasOwnProperty(name) ? speciesColours[name] : '#888888';
+      const hex = toolColour(name);
       const row = document.createElement('div');
       row.className = 'ct-row';
       row.innerHTML =
@@ -1947,7 +1970,7 @@
           swatch.style.background = h;
           applySpeciesColour(name, h);
         } else {
-          e.target.value = speciesColours.hasOwnProperty(name) ? speciesColours[name] : '#888888';
+          e.target.value = toolColour(name);
         }
       });
 
@@ -1979,7 +2002,7 @@
   // only planned so far gets a colour from the same scheme.
   function futureColour(tree) {
     const sci = (tree['Scientific name'] || '').trim();
-    if (COLOUR_TOOL) return speciesColours.hasOwnProperty(sci) ? speciesColours[sci] : '#888888';
+    if (COLOUR_TOOL && speciesColours.hasOwnProperty(sci)) return speciesColours[sci];
     if (masterColourMap.has(sci)) return masterColourMap.get(sci);
     const names = [...masterColourMap.keys(), ...[...futureMarkers.keys()].map(t => t['Scientific name']), sci];
     return buildColourMap(names.map(n => ({ 'Scientific name': n }))).get(sci) || '#888888';
@@ -1999,7 +2022,7 @@
     if (tree._future) return makeFutureIcon(tree);
     if (COLOUR_TOOL) {
       const sci = (tree['Scientific name'] || '').trim();
-      colour = speciesColours.hasOwnProperty(sci) ? speciesColours[sci] : '#888888';
+      if (speciesColours.hasOwnProperty(sci)) colour = speciesColours[sci];
     }
     const tags = parseTags(tree['Tag']);
     const condition = (tree['Condition'] || '').trim();
