@@ -1,8 +1,10 @@
 """Make everything outside the cemetery transparent, so the base map shows through there.
 
-Usage: python -I mask_to_cemetery.py <index.html> <ortho_in.tif> <ortho_out.tif> [buffer_m=15] [feather_m=4]
+Usage: python -I mask_to_cemetery.py <index.html> <ortho_in.tif> <ortho_out.tif> [buffer_m=15] [feather_m=4] [extra]
 The cemetery outline is the union of the app's SECTIONS polygons (from index.html), closed to
 fill the paths between sections, then buffered by buffer_m, with a feather_m soft edge.
+extra: optional areas to show as well, as "col0,row0,col1,row1;..." in ortho_in's pixels
+(e.g. a hand-edited crop that reaches beyond the buffer, such as the drive to the east gate).
 """
 import re, sys
 import numpy as np, cv2, rasterio
@@ -11,6 +13,7 @@ from pyproj import Transformer
 html, src, dst = sys.argv[1:4]
 BUF = float(sys.argv[4]) if len(sys.argv) > 4 else 15.0
 FEATHER = float(sys.argv[5]) if len(sys.argv) > 5 else 4.0
+EXTRA = [tuple(map(int, b.split(","))) for b in sys.argv[6].split(";")] if len(sys.argv) > 6 else []
 R = 0.5   # mask resolution in metres
 
 text = open(html, encoding="utf-8").read()
@@ -39,6 +42,10 @@ with rasterio.open(src) as d:
     k = lambda m: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(2 * m / R) + 1,) * 2)
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, k(30))          # bridge paths and the west entrance between sections
     mask = cv2.dilate(mask, k(BUF))
+    for c0, r0, c1, r1 in EXTRA:   # grown by half the feather, so it's fully opaque inside
+        g = FEATHER / 2
+        cv2.rectangle(mask, (round(c0 * T.a / R - g / R), round(r0 * -T.e / R - g / R)),
+                      (round(c1 * T.a / R + g / R), round(r1 * -T.e / R + g / R)), 255, -1)
     soft = cv2.GaussianBlur(mask.astype(np.float32) / 255, (0, 0), FEATHER / R / 2)
     soft = np.clip((soft - 0.5) * 2 + 0.5, 0, 1)
     print(f"cemetery + {BUF:.0f} m covers {(mask > 0).sum() * R * R / 10000:.1f} ha")
