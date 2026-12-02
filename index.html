@@ -1694,6 +1694,16 @@
     return svgTag(`<circle cx="12" cy="12" r="10" fill="${fill}" stroke="white" stroke-width="2"/>`);
   }
 
+  // Hedges: seven small circles in a hexagonal cluster (two, three, two), the
+  // same overall size as the standard circle, so it reads as "many plants".
+  function hedgeIcon(fill) {
+    const r = 3.5, d = 7.3, h = d * Math.sqrt(3) / 2;
+    const pts = [[0, 0], [-d, 0], [d, 0], [-d / 2, -h], [d / 2, -h], [-d / 2, h], [d / 2, h]];
+    return svgTag(pts.map(([x, y]) =>
+      `<circle cx="${(12 + x).toFixed(2)}" cy="${(12 + y).toFixed(2)}" r="${r}" fill="${fill}" stroke="white" stroke-width="1.5"/>`
+    ).join(''));
+  }
+
   function starIcon(fill) {
     // Circle background with a 5-pointed star inside
     const pts = [];
@@ -2032,6 +2042,8 @@
       svg = squareIcon('#888888');
     } else if (tags.includes('TBC')) {
       svg = questionIcon();
+    } else if ((tree['Form'] || '').trim() === 'Hedge') {
+      svg = hedgeIcon(colour);
     } else if (tags.includes('Highlight')) {
       svg = starIcon(colour);
     } else if (tags.some(isNewTag)) {
