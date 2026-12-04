@@ -2204,10 +2204,16 @@
     };
     html += pillRow('Form',         tree['Form'],      tagPill);
     html += pillRow('Condition',    tree['Condition'], conditionPill);
-    if (spreadOn() && canContribute() && !tree._future && tree['Ref']) {
+    // Spread row (only while "Show spread" is on): the value for everyone,
+    // plus "Set spread" on enrolled devices, even when there's no value yet.
+    if (spreadOn() && !tree._future) {
       const sp = (tree['Spread'] || '').toString().trim();
-      html += `<div class="prop"><b>Spread:</b> ${sp ? `<span>${esc(sp)} m</span>` : ''}` +
-        `<a href="#" class="set-spread-link" onclick="startSpreadMode('${treeRef}'); return false;">Set spread</a></div>`;
+      const canSet = canContribute() && tree['Ref'];
+      if (sp || canSet) {
+        html += `<div class="prop"><b>Spread:</b> ${sp ? `<span>${esc(sp)} m</span>` : ''}` +
+          (canSet ? `<a href="#" class="set-spread-link" onclick="startSpreadMode('${treeRef}'); return false;">Set spread</a>` : '') +
+          `</div>`;
+      }
     }
     html += row('Height',           tree['Height']);
     html += row('Notes',            tree['Notes']);
@@ -5220,6 +5226,7 @@
       const oldLatLng = marker.getLatLng();
       cancelReposition();
       marker.setLatLng([parseFloat(lat), parseFloat(lng)]);
+      updateSpreadCircles(); // the canopy circle moves with the marker
       postToScript({ action: 'repositionTree', token: readContributorToken(), layer: treeLayer(tree), ref, lat, lng, tree: treeLabel(tree) })
         .then(data => {
           // Ref is derived from the coordinates, so the tree has a new one.
@@ -5231,6 +5238,7 @@
         })
         .catch(err => {
           marker.setLatLng(oldLatLng);
+          updateSpreadCircles();
           showToast('Failed to reposition tree: ' + err.message);
         });
     }
