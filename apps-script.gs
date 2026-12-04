@@ -327,6 +327,7 @@ function handleEditTree(data) {
   set('Year died',         data.year_died);
   set('Form',              data.form_field);
   set('Condition',         data.condition);
+  set('Spread',            data.spread);
   logHistory(data, 'editTree', data.ref);
   return jsonResponse({ status: 'ok' });
 }
