@@ -328,6 +328,7 @@ function handleEditTree(data) {
   set('Form',              data.form_field);
   set('Condition',         data.condition);
   set('Spread',            data.spread);
+  set('Height',            data.height);
   logHistory(data, 'editTree', data.ref);
   return jsonResponse({ status: 'ok' });
 }

@@ -1361,7 +1361,7 @@
         </label>
         <label class="checkbox-item">
           <input type="checkbox" id="filter-show-spread" onchange="onShowSpreadChange()">
-          Show spread
+          Show spread &amp; height
         </label>
       </div>
     </div>
@@ -1546,10 +1546,16 @@
         <label class="master-only">Condition
           <input name="condition" id="edit-tree-condition-input" placeholder="e.g. Good">
         </label>
-        <label class="master-only spread-field">Spread (m)
-          <span class="field-hint">Canopy diameter in metres</span>
-          <input name="spread" type="text" inputmode="decimal" placeholder="e.g. 12.5">
-        </label>
+        <div class="add-tree-year-row master-only spread-field">
+          <label>Spread (m)
+            <span class="field-hint">Canopy diameter</span>
+            <input name="spread" type="text" inputmode="decimal" placeholder="e.g. 12.5">
+          </label>
+          <label>Height (m)
+            <span class="field-hint">To the top of the crown</span>
+            <input name="height" type="text" inputmode="decimal" placeholder="e.g. 18">
+          </label>
+        </div>
       </div>
       <div class="add-tree-more-row">
         <button type="button" id="btn-edit-more-fields" onclick="toggleEditMoreFields()">+ More fields&hellip;</button>
@@ -2204,8 +2210,9 @@
     };
     html += pillRow('Form',         tree['Form'],      tagPill);
     html += pillRow('Condition',    tree['Condition'], conditionPill);
-    // Spread row (only while "Show spread" is on): the value for everyone,
-    // plus "Set spread" on enrolled devices, even when there's no value yet.
+    // Spread and Height rows (only while "Show spread & height" is on): the
+    // values for everyone, plus "Set spread" on enrolled devices, even when
+    // there's no spread yet.
     if (spreadOn() && !tree._future) {
       const sp = (tree['Spread'] || '').toString().trim();
       const canSet = canContribute() && tree['Ref'];
@@ -2214,8 +2221,9 @@
           (canSet ? `<a href="#" class="set-spread-link" onclick="startSpreadMode('${treeRef}'); return false;">Set spread</a>` : '') +
           `</div>`;
       }
+      const ht = (tree['Height'] || '').toString().trim();
+      if (ht) html += row('Height', ht, /^\d+(\.\d+)?$/.test(ht) ? 'm' : '');
     }
-    html += row('Height',           tree['Height']);
     html += row('Notes',            tree['Notes']);
 
     const monthVals = (tree['Months'] || '').split(',').map(m => m.trim()).filter(Boolean);
@@ -4755,6 +4763,7 @@
     form.elements['est_year_planted'].value = tree['Est. year planted'] || '';
     form.elements['year_died'].value        = tree['Year died']         || '';
     form.elements['spread'].value           = tree['Spread']            || '';
+    form.elements['height'].value           = tree['Height']            || '';
     document.getElementById('edit-tree-status').textContent = '';
     document.getElementById('btn-edit-tree-submit').disabled = false;
 
@@ -4828,21 +4837,23 @@
       form_field:       tagifyEditFormField ? (tagifyEditFormField.value[0] || {}).value || '' : '',
       condition:        tagifyEditCondition ? (tagifyEditCondition.value[0] || {}).value || '' : ''
     };
-    // Spread is only sent while its field is shown, so it's never blanked by
-    // a save made with "Show spread" off.
+    // Spread and Height are only sent while their fields are shown, so they're
+    // never blanked by a save made with "Show spread & height" off.
     const editedTree = findTreeByRef(ref);
     if (spreadOn() && editedTree && !editedTree._future) {
-      const raw = form.elements['spread'].value.trim();
-      if (raw) {
-        const v = parseFloat(raw);
-        if (!/^\d+(\.\d+)?$/.test(raw) || !(v > 0)) {
-          status.textContent = 'Spread must be a number of metres, e.g. 12.5';
-          btn.disabled = false;
-          return;
+      for (const [key, label, eg] of [['spread', 'Spread', '12.5'], ['height', 'Height', '18']]) {
+        const raw = form.elements[key].value.trim();
+        if (raw) {
+          const v = parseFloat(raw);
+          if (!/^\d+(\.\d+)?$/.test(raw) || !(v > 0)) {
+            status.textContent = `${label} must be a number of metres, e.g. ${eg}`;
+            btn.disabled = false;
+            return;
+          }
+          payload[key] = String(Math.round(v * 10) / 10);
+        } else {
+          payload[key] = '';
         }
-        payload.spread = String(Math.round(v * 10) / 10);
-      } else {
-        payload.spread = '';
       }
     }
     // Post-edit name, so the History entry matches the tree as it now appears.
@@ -4866,6 +4877,7 @@
         tree['Form']              = payload.form_field;
         tree['Condition']         = payload.condition;
         if (payload.spread !== undefined) tree['Spread'] = payload.spread;
+        if (payload.height !== undefined) tree['Height'] = payload.height;
         const marker = treeMarker(tree);
         if (tree._future) marker.setIcon(makeFutureIcon(tree)); // species may have changed
         marker.setPopupContent(buildPopup(tree));
