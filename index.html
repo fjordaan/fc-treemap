@@ -1351,6 +1351,10 @@
           <input type="checkbox" id="filter-no-photo" onchange="applyFilters()">
           Lacks photo
         </label>
+        <label class="checkbox-item" id="filter-item-inat" style="display:none">
+          <input type="checkbox" id="filter-inat" onchange="applyFilters()">
+          Has iNat entry
+        </label>
         <label class="checkbox-item">
           <input type="checkbox" id="filter-show-labels" onchange="updateLabels()">
           Show labels when zoomed in
@@ -2121,10 +2125,23 @@
     return tagStr.split(',').map(t => t.trim()).filter(Boolean);
   }
 
-  // Strip any existing size suffix (=w123-h456-s-no etc.) and query string,
-  // then reapply the requested size parameter. Any other image address
-  // (e.g. a nursery's photo of a planned tree) is used as it is.
-  function googlePhotoUrl(raw, size) {
+  // iNaturalist serves each photo at fixed sizes under the same path
+  // (…/photos/<id>/{square,small,medium,large,original}.<ext>). Whatever size
+  // the sheet links to, pick 'medium' (500 px) for thumbnails and 'large'
+  // (1024 px) for anything bigger.
+  const INAT_PHOTO_RE = /^(https:\/\/(?:inaturalist-open-data\.s3\.amazonaws\.com|static\.inaturalist\.org)\/photos\/\d+\/)(square|thumb|small|medium|large|original)(\.[a-z]+)(\?.*)?$/i;
+
+  // A photo address at the requested size ('w280', 'w1600', …).
+  // Google Photos: strip any existing size suffix (=w123-h456-s-no etc.) and
+  // query string, then reapply the requested size. iNaturalist: swap in the
+  // nearest fixed size. Any other image address (e.g. a nursery's photo of a
+  // planned tree) is used as it is.
+  function photoUrl(raw, size) {
+    const inat = raw.match(INAT_PHOTO_RE);
+    if (inat) {
+      const width = parseInt(String(size).replace(/^w/, ''), 10) || 0;
+      return `${inat[1]}${width && width <= 500 ? 'medium' : 'large'}${inat[3]}${inat[4] || ''}`;
+    }
     if (!/^https:\/\/lh\d\.googleusercontent\.com\//.test(raw)) return raw;
     const base = raw.split('?')[0].replace(/=[^/=]+$/, '');
     return `${base}=${size}`;
@@ -2188,7 +2205,7 @@
       const shown = photos.slice(0, 4);
       const overflowCount = photos.length - shown.length;
       shown.forEach((raw, i) => {
-        const thumb = googlePhotoUrl(raw, 'w280');
+        const thumb = photoUrl(raw, 'w280');
         const isLast = i === shown.length - 1;
         // Adding a photo is a small corner button on the last thumbnail.
         const addCorner = (isLast && canAddPhoto)
@@ -2258,6 +2275,10 @@
     if (tree['FCF URL'])    links.push(`<a href="${tree['FCF URL']}"    target="_blank" rel="noopener" title="Description by Fulham Cemetery Friends">FCF</a>`);
     if (tree['Wikipedia'])  links.push(`<a href="${tree['Wikipedia']}"  target="_blank" rel="noopener" title="Wikipedia">Wiki</a>`);
     if (tree['TSO'])        links.push(`<a href="${tree['TSO']}"        target="_blank" rel="noopener" title="Trees and Shrubs Online">TSO</a>`);
+    // A tree may have several iNaturalist observations, comma-separated.
+    (tree['iNat'] || '').split(',').map(u => u.trim()).filter(Boolean).forEach(url => {
+      links.push(`<a href="${url}" target="_blank" rel="noopener" title="iNaturalist">iNat</a>`);
+    });
     if (tree['Identification']) {
       tree['Identification'].split(',').map(u => u.trim()).filter(Boolean).forEach(url => {
         links.push(`<a href="${url}" target="_blank" rel="noopener" title="Help with identification">ID</a>`);
@@ -2385,6 +2406,11 @@
       lbl.appendChild(document.createTextNode(` Non-native (${nonNativeCount})`));
       nativeCb.closest('label').after(lbl);
     }
+
+    // "Has iNat entry" only appears once some tree has an iNat link;
+    // otherwise it would filter down to zero trees.
+    document.getElementById('filter-item-inat').style.display =
+      trees.some(t => (t['iNat'] || '').trim()) ? '' : 'none';
   }
 
   // ── SEASONAL INTEREST FILTER ─────────────────────────────────────────────────
@@ -2463,6 +2489,7 @@
     if (infoOnly && !tree['Info label']) return false;
     if (document.getElementById('filter-photo').checked    &&  !tree['Photo']) return false;
     if (document.getElementById('filter-no-photo').checked &&   tree['Photo']) return false;
+    if (document.getElementById('filter-inat').checked && !(tree['iNat'] || '').trim()) return false;
     if (document.getElementById('filter-hide-self-sown')?.checked) {
       const tags = (tree['Tag'] || '').split(',').map(s => s.trim()).filter(Boolean);
       if (tags.some(tag => /\bself.sown\b/i.test(tag))) return false;
@@ -2616,6 +2643,7 @@
     if (document.getElementById('filter-info').checked)      params.set('info',     '1');
     if (document.getElementById('filter-photo').checked)     params.set('photo',    '1');
     if (document.getElementById('filter-no-photo').checked)  params.set('nophoto',  '1');
+    if (document.getElementById('filter-inat').checked)      params.set('inat',     '1');
     if (document.getElementById('filter-hide-self-sown')?.checked) params.set('hidesselfsown', '1');
     if (document.getElementById('filter-non-native').checked)  params.set('nonnative',   '1');
     if (document.getElementById('filter-show-labels').checked) params.set('showlabels', '1');
@@ -2683,6 +2711,7 @@
     if (params.get('info')      === '1') document.getElementById('filter-info').checked      = true;
     if (params.get('photo')     === '1') document.getElementById('filter-photo').checked     = true;
     if (params.get('nophoto')   === '1') document.getElementById('filter-no-photo').checked  = true;
+    if (params.get('inat')      === '1') document.getElementById('filter-inat').checked      = true;
     const hideSelfSownEl = document.getElementById('filter-hide-self-sown');
     if (params.get('hidesselfsown') === '1' && hideSelfSownEl) hideSelfSownEl.checked = true;
     if (params.get('nonnative')   === '1') document.getElementById('filter-non-native').checked  = true;
@@ -2713,7 +2742,7 @@
     document.getElementById('filter-sci').selectedIndex   = 0;
     document.getElementById('filter-common').selectedIndex = 0;
     document.getElementById('filter-short').selectedIndex  = 0;
-    document.querySelectorAll('.filter-tag, .filter-condition, .filter-form, #filter-info, #filter-photo, #filter-no-photo, #filter-non-native, #filter-hide-self-sown, #filter-show-labels, #filter-show-spread')
+    document.querySelectorAll('.filter-tag, .filter-condition, .filter-form, #filter-info, #filter-photo, #filter-no-photo, #filter-inat, #filter-non-native, #filter-hide-self-sown, #filter-show-labels, #filter-show-spread')
       .forEach(el => { el.checked = false; });
     document.querySelectorAll('#filter-months input').forEach(cb => { cb.checked = false; });
     document.querySelectorAll('.month-btn').forEach(el => el.classList.remove('selected'));
@@ -4047,7 +4076,7 @@
     lbPhotos.forEach((raw, i) => {
       if (i === lbIndex) return;
       const img = new Image();
-      img.src = googlePhotoUrl(raw, 'w1600');
+      img.src = photoUrl(raw, 'w1600');
     });
   }
 
@@ -4081,7 +4110,7 @@
 
   function showLightboxPhoto() {
     const raw   = lbPhotos[lbIndex];
-    const large = googlePhotoUrl(raw, 'w1600');
+    const large = photoUrl(raw, 'w1600');
     const img = document.getElementById('lightbox-img');
     lbResetZoom();
     document.getElementById('lightbox').classList.add('loading');
@@ -4640,7 +4669,7 @@
     lbPhotos.forEach((raw, i) => {
       const img = document.createElement('img');
       img.className = 'lightbox-thumb' + (i === lbIndex ? ' active' : '');
-      img.src = googlePhotoUrl(raw, 'w280');
+      img.src = photoUrl(raw, 'w280');
       img.referrerPolicy = 'no-referrer';
       img.draggable = false;
       img.addEventListener('pointerdown', e => lbThumbPointerDown(e, raw));
