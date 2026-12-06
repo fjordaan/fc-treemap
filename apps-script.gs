@@ -78,6 +78,7 @@ function requireContributorToken(data) {
 function doPost(e) {
   try {
     const data = JSON.parse(e.postData.contents);
+    console.log('doPost ' + data.action + (data.ref ? ' ' + data.ref : ''));
     switch (data.action) {
       case 'feedback':       return handleFeedback(data);
       case 'validateToken':  return requireContributorToken(data) || jsonResponse({ status: 'ok' });
@@ -119,7 +120,43 @@ function isFuture(data) {
 // are left out.
 function logHistory(data, action, ref, count, prevRef) {
   if (isFuture(data)) return;
-  appendHistory(action, ref, data.tree, count, prevRef);
+  // Inside withScriptLock, History rows wait until the lock is released, so
+  // the lock is held only for the change to the tree itself.
+  if (deferredHistory) deferredHistory.push([action, ref, data.tree, count, prevRef]);
+  else appendHistory(action, ref, data.tree, count, prevRef);
+}
+
+// ── Script lock ───────────────────────────────────────────────────────────────
+// Changes that read-modify-write a tree row run one at a time. Each run logs
+// how long it waited for the lock and how long it held it; these lines show
+// in the Apps Script editor under Executions → (a run) → logs, which is the
+// place to look if a run ever hangs again.
+const LOCK_WAIT_MS = 30000;
+let deferredHistory = null;
+
+function withScriptLock(data, fn) {
+  const label = data.action + (data.ref ? ' ' + data.ref : '');
+  const lock = LockService.getScriptLock();
+  const t0 = Date.now();
+  if (!lock.tryLock(LOCK_WAIT_MS)) {
+    console.warn(label + ': gave up waiting for the lock after ' + (Date.now() - t0) + ' ms');
+    return jsonResponse({ status: 'error', message: 'The sheet is busy with another change. Please try again in a minute.' });
+  }
+  const t1 = Date.now();
+  console.log(label + ': got the lock after ' + (t1 - t0) + ' ms');
+  deferredHistory = [];
+  try {
+    return fn();
+  } finally {
+    lock.releaseLock();
+    console.log(label + ': held the lock for ' + (Date.now() - t1) + ' ms');
+    const queued = deferredHistory;
+    deferredHistory = null;
+    queued.forEach(args => {
+      try { appendHistory.apply(null, args); }
+      catch (err) { console.error(label + ': History entry failed: ' + err); }
+    });
+  }
 }
 
 // Ref as the trees_master formula produces it: the first five decimal
@@ -235,9 +272,7 @@ function splitPhotos(cellValue) {
 
 // ── Add tree ──────────────────────────────────────────────────────────────────
 function handleAddTree(data) {
-  const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
-  try {
+  return withScriptLock(data, () => {
     const sheet   = treesSheet(data);
     const headers = headersOf(sheet);
     const col = name => headers.indexOf(name); // 0-based; -1 if missing
@@ -297,9 +332,7 @@ function handleAddTree(data) {
     logHistory(data, 'addTree', newRef);
 
     return jsonResponse({ status: 'ok', ref: newRef });
-  } finally {
-    lock.releaseLock();
-  }
+  });
 }
 
 // ── Edit an existing tree ─────────────────────────────────────────────────────
@@ -391,9 +424,7 @@ function handleRepositionTree(data) {
 // reference in the sheet disappears along with the row.
 function handleDeleteTree(data) {
   if (!data.ref) return jsonResponse({ status: 'error', message: 'Missing ref' });
-  const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
-  try {
+  return withScriptLock(data, () => {
     const sheet = treesSheet(data);
     const row = findTreeRow(sheet, data.ref);
     if (row && row.error) return jsonResponse({ status: 'error', message: row.error });
@@ -401,9 +432,7 @@ function handleDeleteTree(data) {
     sheet.deleteRow(row.rowNum);
     logHistory(data, 'deleteTree', data.ref);
     return jsonResponse({ status: 'ok' });
-  } finally {
-    lock.releaseLock();
-  }
+  });
 }
 
 // ── Append photos to an existing tree ─────────────────────────────────────────
@@ -417,9 +446,7 @@ function handleAppendPhotos(data) {
   if (data.urls.some(u => typeof u !== 'string' || !/^https:\/\//.test(u) || u.indexOf(',') !== -1)) {
     return jsonResponse({ status: 'error', message: 'Invalid photo URL' });
   }
-  const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
-  try {
+  return withScriptLock(data, () => {
     const sheet = treesSheet(data);
     const row = findTreeRow(sheet, data.ref);
     if (row && row.error) return jsonResponse({ status: 'error', message: row.error });
@@ -429,18 +456,14 @@ function handleAppendPhotos(data) {
     cell.setValue(next);
     logHistory(data, 'appendPhotos', data.ref, data.urls.length);
     return jsonResponse({ status: 'ok', photos: next });
-  } finally {
-    lock.releaseLock();
-  }
+  });
 }
 
 // ── Remove a photo from a tree ────────────────────────────────────────────────
 // Strips the URL from the Photo cell. The image itself stays in Google Photos.
 function handleRemovePhoto(data) {
   if (!data.ref || !data.url) return jsonResponse({ status: 'error', message: 'Missing ref or url' });
-  const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
-  try {
+  return withScriptLock(data, () => {
     const sheet = treesSheet(data);
     const row = findTreeRow(sheet, data.ref);
     if (row && row.error) return jsonResponse({ status: 'error', message: row.error });
@@ -454,9 +477,7 @@ function handleRemovePhoto(data) {
     cell.setValue(next);
     logHistory(data, 'removePhoto', data.ref);
     return jsonResponse({ status: 'ok', photos: next });
-  } finally {
-    lock.releaseLock();
-  }
+  });
 }
 
 // ── Reorder an existing tree's photos ─────────────────────────────────────────
@@ -467,9 +488,7 @@ function handleReorderPhotos(data) {
   if (!data.ref || !Array.isArray(data.order) || data.order.length === 0) {
     return jsonResponse({ status: 'error', message: 'Missing ref or order' });
   }
-  const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
-  try {
+  return withScriptLock(data, () => {
     const sheet = treesSheet(data);
     const row = findTreeRow(sheet, data.ref);
     if (row && row.error) return jsonResponse({ status: 'error', message: row.error });
@@ -485,7 +504,5 @@ function handleReorderPhotos(data) {
     cell.setValue(next);
     logHistory(data, 'reorderPhotos', data.ref);
     return jsonResponse({ status: 'ok', photos: next });
-  } finally {
-    lock.releaseLock();
-  }
+  });
 }
