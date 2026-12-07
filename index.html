@@ -1191,7 +1191,22 @@
       border: none; border-radius: 3px; cursor: pointer;
     }
     .ct-export:hover { background: #265f87; }
+    .ct-buttons { display: flex; gap: 6px; }
+    .ct-clear { background: #fff; color: #1a4a6b; border: 1px solid #1a4a6b; }
+    .ct-clear:hover { background: #eef3f7; }
+    .ct-clear:disabled { opacity: 0.4; cursor: default; background: #fff; }
     #ct-list { overflow-y: auto; flex: 1; }
+    .ct-scheme {
+      padding: 6px 12px; flex-shrink: 0; border-bottom: 1px solid #ddd;
+      display: flex; align-items: center; gap: 8px; font-size: 12px; color: #555;
+    }
+    .ct-scheme select { font-size: 12px; }
+    .ct-family {
+      padding: 6px 10px 3px; font-size: 11px; font-weight: 600;
+      text-transform: uppercase; letter-spacing: 0.04em; color: #666;
+      background: #f4f4f4; border-bottom: 1px solid #e6e6e6;
+    }
+    .ct-family small { font-weight: 400; text-transform: none; letter-spacing: 0; color: #888; }
     .ct-row {
       display: flex; align-items: center; gap: 6px;
       padding: 4px 10px; border-bottom: 1px solid #f0f0f0;
@@ -1938,6 +1953,111 @@
     try { speciesColours = JSON.parse(localStorage.getItem('fc-treemap-species-colours') || '{}'); } catch(e) {}
   }
 
+  // ── Family colour scheme (preview, ?devcolours only) ──────────────────────────
+  // Test of issue #13: hue by plant family, with the big genera split out so
+  // cherries, crabapples and maples stay distinct; species are tints within
+  // their group. The genus → family list lives here for the test only; the
+  // plan is a Family column in the sheet.
+  const COLOUR_SCHEME_KEY = 'fc-treemap-colour-scheme';
+  const COLOUR_SCHEME = COLOUR_TOOL && (() => {
+    try { return localStorage.getItem(COLOUR_SCHEME_KEY) === 'family' ? 'family' : 'live'; } catch (e) { return 'live'; }
+  })();
+
+  const GENUS_FAMILY = {
+    Acer: 'Sapindaceae', Aesculus: 'Sapindaceae', Ailanthus: 'Simaroubaceae', Amelanchier: 'Rosaceae',
+    Betula: 'Betulaceae', Buddleja: 'Scrophulariaceae', Callitropsis: 'Cupressaceae', Carpinus: 'Betulaceae',
+    Cedrus: 'Pinaceae', Chaenomeles: 'Rosaceae', Chamaecyparis: 'Cupressaceae', Cordyline: 'Asparagaceae',
+    Cornus: 'Cornaceae', Corylus: 'Betulaceae', Crataegus: 'Rosaceae', Cryptomeria: 'Cupressaceae',
+    Cupressus: 'Cupressaceae', Fagus: 'Fagaceae', Forsythia: 'Oleaceae', Fraxinus: 'Oleaceae',
+    Ginkgo: 'Ginkgoaceae', Hesperocyparis: 'Cupressaceae', Hesperotropsis: 'Cupressaceae', Ilex: 'Aquifoliaceae',
+    Juglans: 'Juglandaceae', Juniperus: 'Cupressaceae', Laburnum: 'Fabaceae', Ligustrum: 'Oleaceae',
+    Liquidambar: 'Altingiaceae', Lycium: 'Solanaceae', Magnolia: 'Magnoliaceae', Malus: 'Rosaceae',
+    Mespilus: 'Rosaceae', Picea: 'Pinaceae', Pinus: 'Pinaceae', Platanus: 'Platanaceae', Populus: 'Salicaceae',
+    Prunus: 'Rosaceae', Pyracantha: 'Rosaceae', Pyrus: 'Rosaceae', Quercus: 'Fagaceae', Robinia: 'Fabaceae',
+    Rosa: 'Rosaceae', Salix: 'Salicaceae', Sambucus: 'Viburnaceae', Sorbus: 'Rosaceae', Taxus: 'Taxaceae',
+    Thuja: 'Cupressaceae', Tilia: 'Malvaceae', Viburnum: 'Viburnaceae', Wisteria: 'Fabaceae', Zelkova: 'Ulmaceae',
+  };
+
+  // Genus of a scientific name; hybrid genera are written "x Genus species".
+  function genusOf(name) {
+    const w = (name || '').trim().split(/\s+/);
+    return /^[x×]$/i.test(w[0]) ? (w[1] || '') : w[0];
+  }
+
+  function familyOf(name) {
+    return GENUS_FAMILY[genusOf(name)] || 'Unknown family';
+  }
+
+  // [label, matchFn, hue, saturation, lightnessMin, lightnessMax, genusOrder?],
+  // in order; the first group a species matches wins. Tints run dark → light
+  // alphabetically, or by genusOrder when given (so related genera sit next
+  // to each other in the tint range).
+  const FAMILY_GROUPS = [
+    // Rose family: a pink–purple band, split by genus
+    ['Cherries (Prunus)',        n => genusOf(n) === 'Prunus',                              345, 60, 55, 85],
+    ['Crabapples (Malus)',       n => genusOf(n) === 'Malus',                               285, 45, 48, 72],
+    ['Other rose family',        n => familyOf(n) === 'Rosaceae',                           322, 50, 38, 62],
+    // Soapberry family: red–orange–amber
+    ['Sycamore',                 n => n === 'Acer pseudoplatanus',                            0, 70, 48, 48],
+    ['Other maples',             n => genusOf(n) === 'Acer',                                 24, 80, 45, 68],
+    ['Horse chestnut',           n => genusOf(n) === 'Aesculus',                             40, 75, 45, 55],
+    ['Limes (Malvaceae)',        n => familyOf(n) === 'Malvaceae',                           85, 55, 55, 70],
+    ['Planes (Platanaceae)',     n => familyOf(n) === 'Platanaceae',                         55, 75, 52, 52],
+    ['Oak & beech (Fagaceae)',   n => familyOf(n) === 'Fagaceae',                            28, 45, 28, 42],
+    // Thuja plicata ("western red cedar") is botanically in the cypress
+    // family, but goes with the cedars here, tinted next to them.
+    ['Cedars & pines',           n => familyOf(n) === 'Pinaceae' || genusOf(n) === 'Thuja', 225, 60, 25, 50,
+                                 ['Cedrus', 'Thuja', 'Pinus', 'Picea']],
+    ['Cypress family',           n => familyOf(n) === 'Cupressaceae',                       150, 50, 26, 46],
+    ['Yew (Taxaceae)',           n => familyOf(n) === 'Taxaceae',                           135, 40, 22, 22],
+    ['Olive family (Oleaceae)',  n => familyOf(n) === 'Oleaceae',                           205, 60, 42, 65],
+    ['Birch family',             n => familyOf(n) === 'Betulaceae',                         105, 45, 35, 52],
+    ['Holly (Aquifoliaceae)',    n => familyOf(n) === 'Aquifoliaceae',                      185, 55, 32, 32],
+    ['Elder & viburnum',         n => familyOf(n) === 'Viburnaceae',                        255, 45, 55, 68],
+    ['Willow family',            n => familyOf(n) === 'Salicaceae',                          68, 35, 38, 50],
+  ];
+
+  function buildFamilyColourMap(trees) {
+    const allNames = [...new Set(trees.map(t => (t['Scientific name'] || '').trim()).filter(Boolean))].sort();
+    const colourMap = new Map();
+    for (const [, test, hue, sat, lMin, lMax, order] of FAMILY_GROUPS) {
+      const matching = allNames.filter(n => !colourMap.has(n) && test(n));
+      if (order) {
+        const rank = n => { const i = order.indexOf(genusOf(n)); return i === -1 ? order.length : i; };
+        matching.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+      }
+      matching.forEach((name, i) => {
+        const l = matching.length === 1 ? Math.round((lMin + lMax) / 2)
+          : Math.round(lMin + (i / (matching.length - 1)) * (lMax - lMin));
+        colourMap.set(name, hsl(hue, sat, l));
+      });
+    }
+    // Small families (a handful of trees each) share muted colours: one hue
+    // per family, low saturation, so they read as "minor" rather than
+    // competing with the main groups.
+    const rest = allNames.filter(n => !colourMap.has(n));
+    const families = [...new Set(rest.map(familyOf))].sort();
+    families.forEach((fam, fi) => {
+      const hue = Math.round((fi / families.length) * 360);
+      rest.filter(n => familyOf(n) === fam).forEach((name, si, arr) => {
+        const l = arr.length === 1 ? 52 : Math.round(45 + (si / (arr.length - 1)) * 15);
+        colourMap.set(name, hsl(hue, 18, l));
+      });
+    });
+    return colourMap;
+  }
+
+  // Label of the group a species falls in under the family scheme.
+  function familyGroupLabel(name) {
+    const g = FAMILY_GROUPS.find(([, test]) => test(name));
+    return g ? g[0] : 'Minor: ' + familyOf(name);
+  }
+
+  function setColourScheme(value) {
+    try { localStorage.setItem(COLOUR_SCHEME_KEY, value); } catch (e) {}
+    location.reload();
+  }
+
   // Any CSS colour the live scheme produces (hsl(...) or #hex) as #rrggbb,
   // which the hex box and <input type="color"> need.
   function colourToHex(c) {
@@ -1966,16 +2086,43 @@
     panel.id = 'colour-tool';
     panel.innerHTML =
       `<div class="ct-header"><span>🎨 Species colours</span>` +
-      `<button class="ct-export" onclick="exportSpeciesColours()">Copy JSON</button></div>` +
+      `<span class="ct-buttons"><button class="ct-export ct-clear" onclick="clearSpeciesColours()">Clear picks</button>` +
+      `<button class="ct-export" onclick="exportSpeciesColours()">Copy JSON</button></span></div>` +
+      `<div class="ct-scheme">Scheme: <select onchange="setColourScheme(this.value)">` +
+      `<option value="live"${COLOUR_SCHEME === 'live' ? ' selected' : ''}>Live</option>` +
+      `<option value="family"${COLOUR_SCHEME === 'family' ? ' selected' : ''}>Family preview (#13)</option>` +
+      `</select></div>` +
       `<div id="ct-list"></div>`;
     document.body.appendChild(panel);
+    const picked = Object.keys(speciesColours).length;
+    const clearBtn = panel.querySelector('.ct-clear');
+    clearBtn.disabled = !picked;
+    if (picked) clearBtn.textContent = `Clear picks (${picked})`;
 
-    const sciNames = [...new Set(
+    let sciNames = [...new Set(
       trees.map(t => (t['Scientific name'] || '').trim()).filter(Boolean)
     )].sort();
 
     const list = document.getElementById('ct-list');
+    // Family preview: list species under their colour group, in scheme order,
+    // with tree counts, so the groups can be judged against the map.
+    let lastGroup = null;
+    const groupOrder = FAMILY_GROUPS.map(g => g[0]);
+    const treeCount = {};
+    trees.forEach(t => { const n = (t['Scientific name'] || '').trim(); treeCount[n] = (treeCount[n] || 0) + 1; });
+    if (COLOUR_SCHEME === 'family') {
+      const rank = n => { const i = groupOrder.indexOf(familyGroupLabel(n)); return i === -1 ? groupOrder.length : i; };
+      sciNames = sciNames.sort((a, b) => rank(a) - rank(b) || familyGroupLabel(a).localeCompare(familyGroupLabel(b)) || a.localeCompare(b));
+    }
     sciNames.forEach(name => {
+      if (COLOUR_SCHEME === 'family' && familyGroupLabel(name) !== lastGroup) {
+        lastGroup = familyGroupLabel(name);
+        const inGroup = sciNames.filter(n => familyGroupLabel(n) === lastGroup);
+        const h = document.createElement('div');
+        h.className = 'ct-family';
+        h.innerHTML = `${lastGroup} <small>· ${inGroup.reduce((s, n) => s + treeCount[n], 0)} trees</small>`;
+        list.appendChild(h);
+      }
       const hex = toolColour(name);
       const row = document.createElement('div');
       row.className = 'ct-row';
@@ -2015,11 +2162,24 @@
   function applySpeciesColour(sciName, hex) {
     speciesColours[sciName] = hex;
     try { localStorage.setItem('fc-treemap-species-colours', JSON.stringify(speciesColours)); } catch(e) {}
+    const clearBtn = document.querySelector('.ct-clear');
+    if (clearBtn) { clearBtn.disabled = false; clearBtn.textContent = `Clear picks (${Object.keys(speciesColours).length})`; }
     [...markers, ...futureMarkers].forEach(([tree, marker]) => {
       if ((tree['Scientific name'] || '').trim() === sciName) {
         marker.setIcon(makeIcon(tree, hex));
       }
     });
+  }
+
+  // Forget every colour picked in the tool, so all species show the current
+  // scheme's colours again. Only touches the picks, nothing else stored.
+  function clearSpeciesColours() {
+    const n = Object.keys(speciesColours).length;
+    if (!n) return;
+    if (!confirm(`Clear ${n} picked colour${n === 1 ? '' : 's'} and go back to the scheme's colours?`)) return;
+    speciesColours = {};
+    try { localStorage.removeItem('fc-treemap-species-colours'); } catch (e) {}
+    location.reload();
   }
 
   function exportSpeciesColours() {
@@ -2039,7 +2199,7 @@
     if (COLOUR_TOOL && speciesColours.hasOwnProperty(sci)) return speciesColours[sci];
     if (masterColourMap.has(sci)) return masterColourMap.get(sci);
     const names = [...masterColourMap.keys(), ...[...futureMarkers.keys()].map(t => t['Scientific name']), sci];
-    return buildColourMap(names.map(n => ({ 'Scientific name': n }))).get(sci) || '#888888';
+    return (COLOUR_SCHEME === 'family' ? buildFamilyColourMap : buildColourMap)(names.map(n => ({ 'Scientific name': n }))).get(sci) || '#888888';
   }
 
   function makeFutureIcon(tree) {
@@ -3916,7 +4076,7 @@
 
     const trees = treesFromRows(rows);
 
-    const colourMap = buildColourMap(trees);
+    const colourMap = COLOUR_SCHEME === 'family' ? buildFamilyColourMap(trees) : buildColourMap(trees);
     masterColourMap = colourMap;
     const bounds = [];
 
