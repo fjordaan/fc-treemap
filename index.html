@@ -1762,10 +1762,10 @@
     );
   }
 
-  function questionIcon() {
+  function questionIcon(fill) {
     return svgTag(
-      `<circle cx="12" cy="12" r="10" fill="white" stroke="#aaa" stroke-width="2"/>` +
-      `<text x="12" y="17" text-anchor="middle" font-size="14" font-weight="bold" fill="#888" font-family="sans-serif">?</text>`
+      `<circle cx="12" cy="12" r="10" fill="${fill}" stroke="white" stroke-width="2"/>` +
+      `<text x="12" y="17" text-anchor="middle" font-size="14" font-weight="bold" fill="white" font-family="sans-serif">?</text>`
     );
   }
 
@@ -2065,7 +2065,7 @@
     if (condition === 'Dead') {
       svg = squareIcon('#888888');
     } else if (tags.includes('TBC')) {
-      svg = questionIcon();
+      svg = questionIcon(colour);
     } else if ((tree['Form'] || '').trim() === 'Hedge') {
       svg = hedgeIcon(colour);
     } else if (tags.includes('Highlight')) {
