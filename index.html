@@ -1733,10 +1733,10 @@
     return svgTag(`<circle cx="12" cy="12" r="10" fill="${fill}" stroke="white" stroke-width="2"/>`);
   }
 
-  // Hedges: four circles in a 2×2 grid, the same overall size as the
-  // standard circle, so it reads as "several plants".
+  // Hedges: four circles in a 2×2 grid, so it reads as "several plants".
+  // About 20 px across, a little smaller than the 22 px standard circle.
   function hedgeIcon(fill) {
-    const r = 5, o = 5.6;
+    const r = 4.3, o = 4.8;
     const pts = [[-o, -o], [o, -o], [-o, o], [o, o]];
     return svgTag(pts.map(([x, y]) =>
       `<circle cx="${(12 + x).toFixed(2)}" cy="${(12 + y).toFixed(2)}" r="${r}" fill="${fill}" stroke="white" stroke-width="1.5"/>`
