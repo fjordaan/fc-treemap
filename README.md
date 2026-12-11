@@ -10,6 +10,11 @@ View it here: https://trees.fulhamcemeteryfriends.org.uk/
 
 Drone orthophoto base layer (how it was made): [Drone orthophoto.md](Drone%20orthophoto.md)
 
+Drone videos of 7 May 2026 on a map: https://trees.fulhamcemeteryfriends.org.uk/drone/videos.html
+(one track per clip; line thickness shows height). The page is built by `drone/make_video_index.py` from
+`drone/videos_template.html`; the 720p clips and stills, made by `drone/compress_videos.py`, are on Cloudflare R2
+(bucket `fc-drone-video`, uploaded with `drone/upload_r2.sh`).
+
 ## Credits
 
 The map uses
