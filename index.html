@@ -5198,6 +5198,10 @@
     marker.closePopup();
     const colour = markerColour(tree);
     const centre = marker.getLatLng();
+    // On a phone, opening the popup panned the map so the marker sits near
+    // the bottom of the screen, where the toast would now cover it. Bring
+    // the tree back to the middle so the canopy edge can be reached.
+    if (window.innerWidth <= 767) map.panTo(centre, { animate: true, duration: 0.3 });
     const circle = L.circle(centre, {
       radius: 0.01, pane: 'spreadPane', interactive: false,
       color: colour, weight: 2, opacity: 0.9, fillColor: colour, fillOpacity: 0.3
