@@ -15,8 +15,8 @@ const tracks = {"DJI_0422": [[51.478957, -0.216649, 118.9, 0], [51.478956, -0.21
 const map = L.map('map').setView([51.4803, -0.2163], 17);  // Fulham Cemetery
 const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
   {maxZoom:21,maxNativeZoom:19,attribution:'Imagery &copy; Esri'}).addTo(map);
-const street = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png',
-  {maxZoom:21,maxNativeZoom:20,subdomains:'abcd',attribution:'&copy; OpenStreetMap contributors &copy; CARTO'});
+const street = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+  {maxZoom:21,maxNativeZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'});
 L.control.layers({'Satellite':sat,'Street map':street},{},{position:'topleft'}).addTo(map);
 let lo=1e9,hi=-1e9; for(const k in tracks) for(const p of tracks[k]){lo=Math.min(lo,p[2]);hi=Math.max(hi,p[2]);}
 document.getElementById('lo').textContent=lo.toFixed(0); document.getElementById('hi').textContent=hi.toFixed(0);

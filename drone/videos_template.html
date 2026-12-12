@@ -10,6 +10,11 @@ html,body,#map{height:100%;margin:0;font:13px/1.35 system-ui,sans-serif}
 #panel{position:absolute;top:10px;right:10px;z-index:1000;background:#fff;padding:8px 10px;border-radius:6px;
   box-shadow:0 1px 4px #0005;width:250px;max-height:calc(100% - 40px);overflow:auto}
 #panel h1{font-size:14px;margin:0 0 4px}
+#panel h1 button{all:unset;cursor:pointer;display:flex;align-items:center;gap:6px;width:100%}
+#panel h1 button::after{content:'\25B4';margin-left:auto;color:#666;font-size:12px}
+#panel.collapsed h1{margin:0}
+#panel.collapsed h1 button::after{content:'\25BE'}
+#panel.collapsed #panel-body{display:none}
 #panel small{color:#555}
 .key{display:flex;align-items:flex-end;gap:10px;margin:4px 0 8px}
 .key div{text-align:center;font-size:11px;color:#444}
@@ -42,7 +47,8 @@ html,body,#map{height:100%;margin:0;font:13px/1.35 system-ui,sans-serif}
 </style></head><body>
 <div id="map"></div>
 <div id="panel">
-  <h1>Drone videos, 7 May 2026</h1>
+  <h1><button id="panel-toggle" aria-expanded="true" title="Show or hide this panel">Drone videos, 7 May 2026</button></h1>
+  <div id="panel-body">
   <small>Click a track to play from that point. Hover a track (or zoom right in) to see its stills, one every 5 s:
   hover one to preview, click to play from there.</small>
   <div style="margin-top:6px"><b>Height above take-off</b> (line thickness)</div>
@@ -50,6 +56,7 @@ html,body,#map{height:100%;margin:0;font:13px/1.35 system-ui,sans-serif}
   <label><input type="checkbox" class="sess" value="0" checked> Midday (12:21–13:25)</label><br>
   <label><input type="checkbox" class="sess" value="1" checked> Late afternoon (16:32–17:08)</label>
   <details id="list"><summary>Clips (<span id="nclips"></span>)</summary><div id="rows"></div></details>
+  </div>
 </div>
 <div id="player">
   <header><b id="pname"></b><span id="pinfo"></span><span class="sp"></span>
@@ -70,9 +77,10 @@ const esri = () => L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/serv
 const drone = L.layerGroup([esri(), L.tileLayer('../tiles/drone-2026-05-v3/{z}/{x}/{y}.webp',
   {minZoom: 15, maxZoom: 21, maxNativeZoom: 21, attribution: 'Drone survey May 2026',
    bounds: [[51.47839, -0.21818], [51.48202, -0.21280]]})]).addTo(map);
-const street = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png',
-  {maxZoom: 21, maxNativeZoom: 20, subdomains: 'abcd', attribution: '&copy; OpenStreetMap contributors &copy; CARTO'});
-L.control.layers({'Drone (May 2026)': drone, 'Satellite': esri(), 'Street map': street}, {}, {position: 'topleft'}).addTo(map);
+// OpenStreetMap's own tiles, as on the main map (CARTO's basemaps now need an API key).
+const street = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+  {maxZoom: 21, maxNativeZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'});
+L.control.layers({'Drone (May 2026)': drone, 'Satellite': esri(), 'Street map': street}, {}, {position: 'bottomleft'}).addTo(map);
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 const weight = alt => Math.round(9 - 7 * Math.min(1, Math.max(0, alt / 120)));
@@ -183,6 +191,15 @@ document.getElementById('rows').onclick = e => {
   focus(c); map.fitBounds(L.latLngBounds(c.p.map(q => [q[0], q[1]])), {padding: [40, 40], maxZoom: 19});
 };
 
+// ── info panel: collapsible to its heading ───────────────────────────────────
+const panel = document.getElementById('panel'), panelToggle = document.getElementById('panel-toggle');
+function setPanelCollapsed(on) {
+  panel.classList.toggle('collapsed', on);
+  panelToggle.setAttribute('aria-expanded', String(!on));
+}
+panelToggle.onclick = () => setPanelCollapsed(!panel.classList.contains('collapsed'));
+const isPhone = () => window.matchMedia('(max-width:700px)').matches;   // same breakpoint as the CSS
+
 // ── player ───────────────────────────────────────────────────────────────────
 const player = document.getElementById('player'), video = document.getElementById('video');
 const dot = L.circleMarker([0, 0], {radius: 8, color: '#fff', weight: 3, fillColor: '#000', fillOpacity: .9, interactive: false});
@@ -196,6 +213,7 @@ function play(c, t) {
   const fresh = !player.classList.contains('open') || video.dataset.clip !== c.n;
   video.dataset.clip = c.n;
   player.classList.add('open');
+  if (isPhone()) setPanelCollapsed(true);   // the panel would cover the map above the player
   if (fresh) keepInView(c);
   video.play().catch(() => {});
   focus(c, true); showAt(t);
