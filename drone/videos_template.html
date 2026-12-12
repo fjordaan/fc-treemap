@@ -8,7 +8,7 @@
 <style>
 html,body,#map{height:100%;margin:0;font:13px/1.35 system-ui,sans-serif}
 #panel{position:absolute;top:10px;right:10px;z-index:1000;background:#fff;padding:8px 10px;border-radius:6px;
-  box-shadow:0 1px 4px #0005;width:250px;max-height:calc(100% - 40px);overflow:auto}
+  box-shadow:0 1px 4px #0005;width:260px;max-height:calc(100% - 40px);overflow:auto}
 #panel h1{font-size:14px;margin:0 0 4px}
 #panel h1 button{all:unset;cursor:pointer;display:flex;align-items:center;gap:6px;width:100%}
 #panel h1 button::after{content:'\25B4';margin-left:auto;color:#666;font-size:12px}
@@ -16,6 +16,7 @@ html,body,#map{height:100%;margin:0;font:13px/1.35 system-ui,sans-serif}
 #panel.collapsed h1 button::after{content:'\25BE'}
 #panel.collapsed #panel-body{display:none}
 #panel small{color:#555}
+#panel .credit{margin-top:6px;padding-top:5px;border-top:1px solid #eee;font-size:11px;color:#555}
 .key{display:flex;align-items:flex-end;gap:10px;margin:4px 0 8px}
 .key div{text-align:center;font-size:11px;color:#444}
 .key span{display:block;width:34px;background:#333;margin:0 auto 3px;border-radius:3px}
@@ -56,6 +57,7 @@ html,body,#map{height:100%;margin:0;font:13px/1.35 system-ui,sans-serif}
   <label><input type="checkbox" class="sess" value="0" checked> Midday (12:21–13:25)</label><br>
   <label><input type="checkbox" class="sess" value="1" checked> Late afternoon (16:32–17:08)</label>
   <details id="list"><summary>Clips (<span id="nclips"></span>)</summary><div id="rows"></div></details>
+  <div class="credit">Footage by Ömer Faruk Cura @ <a href="https://www.instagram.com/precise.pictures/" target="_blank" rel="noopener">Precise Pictures</a></div>
   </div>
 </div>
 <div id="player">
