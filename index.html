@@ -1954,13 +1954,18 @@
     try { speciesColours = JSON.parse(localStorage.getItem('fc-treemap-species-colours') || '{}'); } catch(e) {}
   }
 
-  // ── Family colour scheme (preview, ?devcolours only) ──────────────────────────
+  // ── Family colour scheme (preview: ?scheme=family, or the ?devcolours menu) ──
   // Test of issue #13: hue by plant family, with the big genera split out so
   // cherries, crabapples and maples stay distinct; species are tints within
   // their group. The genus → family list lives here for the test only; the
   // plan is a Family column in the sheet.
   const COLOUR_SCHEME_KEY = 'fc-treemap-colour-scheme';
-  const COLOUR_SCHEME = COLOUR_TOOL && (() => {
+  // ?scheme=family|live wins; otherwise the colour tool remembers the last
+  // choice. Without either, the live scheme is used.
+  const COLOUR_SCHEME = (() => {
+    const p = new URLSearchParams(window.location.search).get('scheme');
+    if (p === 'family' || p === 'live') return p;
+    if (!COLOUR_TOOL) return 'live';
     try { return localStorage.getItem(COLOUR_SCHEME_KEY) === 'family' ? 'family' : 'live'; } catch (e) { return 'live'; }
   })();
 
@@ -2012,10 +2017,18 @@
     ['Cypress family',           n => familyOf(n) === 'Cupressaceae',                       150, 50, 26, 46],
     ['Yew (Taxaceae)',           n => familyOf(n) === 'Taxaceae',                           135, 40, 22, 22],
     ['Olive family (Oleaceae)',  n => familyOf(n) === 'Oleaceae',                           205, 60, 42, 65],
-    ['Birch family',             n => familyOf(n) === 'Betulaceae',                         105, 45, 35, 52],
+    // Zelkova (elm family) shares the birch hue, as its lightest tint.
+    ['Birch family & Zelkova',   n => familyOf(n) === 'Betulaceae' || genusOf(n) === 'Zelkova',
+                                                                                           105, 45, 35, 61,
+                                 ['Betula', 'Carpinus', 'Corylus', 'Zelkova']],
     ['Holly (Aquifoliaceae)',    n => familyOf(n) === 'Aquifoliaceae',                      185, 55, 32, 32],
     ['Elder & viburnum',         n => familyOf(n) === 'Viburnaceae',                        255, 45, 55, 68],
     ['Willow family',            n => familyOf(n) === 'Salicaceae',                          68, 35, 38, 50],
+    // Small families picked out with their own bright colours (#13)
+    ['Pea family (Fabaceae)',    n => familyOf(n) === 'Fabaceae',                            66, 90, 44, 56],
+    ['Sweetgum (Liquidambar)',   n => genusOf(n) === 'Liquidambar',                         355, 85, 46, 46],
+    ['Magnolias',                n => familyOf(n) === 'Magnoliaceae',                       182, 85, 48, 62],
+    ['Ginkgo',                   n => genusOf(n) === 'Ginkgo',                             46.8, 91.7, 66.9, 66.9], // #f8d65d
   ];
 
   function buildFamilyColourMap(trees) {
@@ -2028,7 +2041,7 @@
         matching.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
       }
       matching.forEach((name, i) => {
-        const l = matching.length === 1 ? Math.round((lMin + lMax) / 2)
+        const l = matching.length === 1 ? (lMin + lMax) / 2
           : Math.round(lMin + (i / (matching.length - 1)) * (lMax - lMin));
         colourMap.set(name, hsl(hue, sat, l));
       });
@@ -2056,7 +2069,10 @@
 
   function setColourScheme(value) {
     try { localStorage.setItem(COLOUR_SCHEME_KEY, value); } catch (e) {}
-    location.reload();
+    const url = new URL(window.location.href);
+    if (value === 'family') url.searchParams.set('scheme', 'family');
+    else url.searchParams.delete('scheme');
+    window.location.href = url.toString();
   }
 
   // Any CSS colour the live scheme produces (hsl(...) or #hex) as #rrggbb,
@@ -2820,6 +2836,7 @@
     if (currentAerialKey) params.set('aerial', currentAerialKey);
     if (futureLayerOn)    params.set('future', '1');
     const base = window.location.origin + window.location.pathname;
+    if (COLOUR_SCHEME === 'family') params.set('scheme', 'family');
     return params.toString() ? `${base}?${params}` : base;
   }
 
