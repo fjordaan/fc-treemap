@@ -5500,7 +5500,7 @@
     if (e.key !== 'Escape') return;
     if (spreadTarget)                  { cancelSpreadMode(); return; }
     if (isEditTreeModalOpen())         { requestCloseEditTreeModal(); return; }
-    if (isHistoryPanelOpen())          { closeHistoryPanel(); return; }
+    // The History panel stays open on Esc; only its × button closes it.
     if (repositionTarget)              { cancelReposition(); return; }
     if (addTreeState === 'modal-open') { requestCloseAddTreeModal(); return; }
     if (addTreeState === 'copy-mode') { exitCopyMode(); return; }
