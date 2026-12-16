@@ -31,6 +31,8 @@ html,body,#map{height:100%;margin:0;font:13px/1.35 system-ui,sans-serif}
 .leaflet-tooltip.still{padding:3px;border-radius:4px}
 .still .img{width:240px;height:135px;background-color:#ccc;background-repeat:no-repeat;border-radius:2px}
 .still .cap{text-align:center;margin-top:2px}
+.track-end{pointer-events:none}
+.track-end i{display:block;width:12px;height:12px;box-sizing:border-box;border:2px solid #000}
 #player{display:none;position:absolute;z-index:2000;right:10px;bottom:24px;width:min(880px,calc(100% - 290px));
   background:#111;color:#eee;border-radius:8px;box-shadow:0 4px 18px #000a;overflow:hidden}
 #player.open{display:block}
@@ -50,8 +52,9 @@ html,body,#map{height:100%;margin:0;font:13px/1.35 system-ui,sans-serif}
 <div id="panel">
   <h1><button id="panel-toggle" aria-expanded="true" title="Show or hide this panel">Drone videos, 7 May 2026</button></h1>
   <div id="panel-body">
-  <small>Click a track to play from that point. Hover a track (or zoom right in) to see its stills, one every 5 s:
-  hover one to preview, click to play from there.</small>
+  <small>Click a track to play from that point. Hover a track to see its stills, one every 5 s, or zoom right in
+  to see every track's: hover one to preview, click to play from there. A track starts at the large
+  white dot with a coloured ring and ends at the square.</small>
   <div style="margin-top:6px"><b>Height above take-off</b> (line thickness)</div>
   <div class="key" id="key"></div>
   <label><input type="checkbox" class="sess" value="0" checked> Midday (12:21–13:25)</label><br>
@@ -101,7 +104,17 @@ document.getElementById('key').innerHTML = [10, 40, 80, 120]
 
 // ── tracks, nodes ────────────────────────────────────────────────────────────
 const tracks = L.layerGroup().addTo(map), nodesAll = L.layerGroup();
-let focused = null;
+let focused = null;    // the clip drawn highlighted: the hovered one, else the selected one
+let selected = null;   // sticky: set by clicking a track or a clip in the list, or by playing
+let hovered = null, unhoverTimer = 0;
+// Hovering only highlights while the pointer is on the track. The short delay on
+// leaving stops a flicker when the pointer moves from a track onto one of its nodes.
+function hover(c) {
+  clearTimeout(unhoverTimer);
+  if (c) { hovered = c; focus(c); }
+  else unhoverTimer = setTimeout(() => { hovered = null; focus(selected); }, 150);
+}
+function select(c, force) { clearTimeout(unhoverTimer); hovered = null; selected = c; focus(c, force); }
 CLIPS.forEach((c, i) => {
   c.i = i;
   c.color = `hsl(${(i * 137.508) % 360},90%,55%)`;
@@ -120,7 +133,7 @@ CLIPS.forEach((c, i) => {
   }
   for (const r of c.runs) {
     r.bindTooltip(`<b>${c.n}</b> · ${c.s} · ${mmss(c.d)}`, {sticky: true});
-    r.on('mouseover', () => focus(c));
+    r.on('mouseover', () => hover(c)).on('mouseout', () => hover(null));
     r.on('click', e => { L.DomEvent.stop(e); r.closeTooltip(); play(c, nearestT(c, e.latlng)); });
   }
   // a node every STEP s, matching the stills in the sprite sheet
@@ -129,15 +142,20 @@ CLIPS.forEach((c, i) => {
   for (let k = 0; k < n; k++) {
     const t = k * STEP, q = at(c, t);
     const x = (k % COLS) * TW, y = Math.floor(k / COLS) * TH;
-    L.circleMarker([q[0], q[1]], {radius: 4.5, color: '#000', weight: 1.5, fillColor: c.color, fillOpacity: 1})
+    const node = L.circleMarker([q[0], q[1]], {radius: 4.5, color: '#000', weight: 1.5, fillColor: c.color, fillOpacity: 1})
       .bindTooltip(() => `<div class="img" style="background-image:url('${MEDIA}thumbs/${c.n}.jpg');
          background-position:-${x}px -${y}px"></div><div class="cap"><b>${c.n}</b> · ${mmss(t)} · ${Math.round(q[2])} m</div>`,
         {className: 'still', direction: 'top', offset: [0, -6]})
-      .on('mouseover', () => focus(c))
+      .on('mouseover', () => hover(c)).on('mouseout', () => hover(null))
       .on('click', e => { L.DomEvent.stop(e); e.target.closeTooltip(); play(c, t); })
       .addTo(c.nodes);
+    if (k === 0) c.startNode = node;
   }
   c.nodes.addTo(nodesAll);
+  // a square at the last GPS point marks where the track ends
+  if (c.p.length) { const e = c.p[c.p.length - 1];
+    c.endMark = L.marker([e[0], e[1]], {interactive: false, keyboard: false,
+      icon: L.divIcon({className: 'track-end', html: `<i style="background:${c.color}"></i>`, iconSize: [12, 12]})}); }
 });
 function nearestT(c, ll) {
   let best = 0, bd = Infinity;
@@ -149,16 +167,25 @@ let sessions = new Set([0, 1]);
 function draw() {
   tracks.clearLayers();
   for (const c of visible()) c.group.addTo(tracks);
-  if (focused && !sessions.has(focused.session)) focus(null); else focus(focused, true);
+  if (hovered && !sessions.has(hovered.session)) hovered = null;
+  if (selected && !sessions.has(selected.session)) selected = null;
+  focus(hovered || selected, true);
   updateNodes();
 }
 function updateNodes() {
-  const all = !focused && map.getZoom() >= NODE_ZOOM;
+  // Hovering doesn't count here, so in the zoomed-in view the other tracks' stills stay put
+  const all = !selected && map.getZoom() >= NODE_ZOOM;
   for (const c of CLIPS) {
-    const show = sessions.has(c.session) && (all || c === focused || c === playing);
+    const ends = sessions.has(c.session) && (c === focused || c === playing);
+    const show = ends || (sessions.has(c.session) && all);
     if (show && !tracks.hasLayer(c.nodes)) c.nodes.addTo(tracks);
     if (!show && tracks.hasLayer(c.nodes)) tracks.removeLayer(c.nodes);
+    // Start: white centre with a thick ring in the track's colour, so it can't be
+    // mistaken for the playback dot (track-colour fill, white ring).
+    if (c.startNode) c.startNode.setRadius(ends ? 7 : 4.5)
+      .setStyle(ends ? {color: c.color, weight: 4, fillColor: '#fff'} : {color: '#000', weight: 1.5, fillColor: c.color});
     if (show) c.nodes.eachLayer(m => m.bringToFront());
+    if (c.endMark) { if (ends) c.endMark.addTo(tracks); else tracks.removeLayer(c.endMark); }
   }
 }
 function focus(c, force) {
@@ -173,7 +200,7 @@ function focus(c, force) {
   document.querySelectorAll('.clip').forEach(el => el.classList.toggle('on', c && el.dataset.i == c.i));
   updateNodes();
 }
-map.on('click', () => focus(null));
+map.on('click', () => select(null));
 map.on('zoomend', updateNodes);
 document.querySelectorAll('.sess').forEach(cb => cb.onchange = () => {
   sessions = new Set([...document.querySelectorAll('.sess:checked')].map(x => +x.value)); draw(); });
@@ -190,7 +217,7 @@ document.getElementById('rows').onclick = e => {
   const row = e.target.closest('.clip'); if (!row) return; const c = CLIPS[row.dataset.i];
   if (e.target.tagName === 'BUTTON') return play(c, 0);
   if (!sessions.has(c.session) || !c.p.length) return;
-  focus(c); map.fitBounds(L.latLngBounds(c.p.map(q => [q[0], q[1]])), {padding: [40, 40], maxZoom: 19});
+  select(c); map.fitBounds(L.latLngBounds(c.p.map(q => [q[0], q[1]])), {padding: [40, 40], maxZoom: 19});
 };
 
 // ── info panel: collapsible to its heading ───────────────────────────────────
@@ -210,6 +237,11 @@ function play(c, t) {
   if (playing !== c) {
     playing = c;
     video.src = `${MEDIA}mp4/${c.n}.mp4#t=${t}`;
+    // Don't rely on the #t= fragment alone: not every browser honours it, and
+    // then a new clip starts from 0. Seek explicitly once the metadata is in.
+    video.addEventListener('loadedmetadata', () => {
+      if (t && Math.abs(video.currentTime - t) > 1) video.currentTime = t;
+    }, {once: true});
     dot.setStyle({fillColor: c.color});
   } else video.currentTime = t;
   const fresh = !player.classList.contains('open') || video.dataset.clip !== c.n;
@@ -218,7 +250,7 @@ function play(c, t) {
   if (isPhone()) setPanelCollapsed(true);   // the panel would cover the map above the player
   if (fresh) keepInView(c);
   video.play().catch(() => {});
-  focus(c, true); showAt(t);
+  select(c, true); showAt(t);
   history.replaceState(null, '', `#${c.n}@${Math.round(t)}`);
 }
 // Pan/zoom so the clip's track sits in the part of the map the player doesn't cover
@@ -244,7 +276,7 @@ function step(d) { const v = visible(), k = v.indexOf(playing); if (k < 0) retur
 document.getElementById('close').onclick = closePlayer;
 document.getElementById('prev').onclick = () => step(-1);
 document.getElementById('next').onclick = () => step(1);
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (playing) closePlayer(); else focus(null); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (playing) closePlayer(); else select(null); } });
 L.DomEvent.disableClickPropagation(player); L.DomEvent.disableScrollPropagation(player);
 L.DomEvent.disableClickPropagation(document.getElementById('panel'));
 L.DomEvent.disableScrollPropagation(document.getElementById('panel'));
