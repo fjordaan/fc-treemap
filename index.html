@@ -3435,11 +3435,14 @@
       conflictsWhen: () => [...document.querySelectorAll('.filter-form:checked')].some(cb => cb.value === 'Bush') },
     { key: 'hedgeForm',     label: 'Exclude Form: Hedge',     match: tree => tree['Form'] === 'Hedge',
       conflictsWhen: () => [...document.querySelectorAll('.filter-form:checked')].some(cb => cb.value === 'Hedge') },
+    { key: 'outsideBorder', label: 'Exclude Tag: Outside border',
+      match: tree => parseTags(tree['Tag']).some(t => t.toLowerCase() === 'outside border'),
+      conflictsWhen: () => [...document.querySelectorAll('.filter-tag:checked')].some(cb => cb.value.toLowerCase() === 'outside border') },
   ];
   // Every page load starts from these defaults (Dead excluded). The choice
   // used to be saved in localStorage, which let an old "untick" (including
   // the automatic one when filtering on Condition: Dead) stick forever.
-  const EXCLUDE_DEFAULTS = { deadCondition: true, shrubForm: false, bushForm: false, hedgeForm: false };
+  const EXCLUDE_DEFAULTS = { deadCondition: true, shrubForm: false, bushForm: false, hedgeForm: false, outsideBorder: false };
   const excludeFilters = { ...EXCLUDE_DEFAULTS };
   try { localStorage.removeItem('fc-treemap-exclude-filters'); } catch (e) {}
 
