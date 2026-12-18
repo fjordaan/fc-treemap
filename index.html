@@ -912,6 +912,7 @@
     }
     .tree-label::before { display: none; }
     .tree-label .lbl-sci { display: block; font-size: 12px; font-style: italic; font-weight: 600; color: #1a1a1a; text-shadow: 0 0 3px white, 0 0 3px white, 0 0 3px white; line-height: 1.3; }
+    .tree-label .lbl-height { font-weight: 700; }
     .tree-label .lbl-com { display: block; font-size: 10px; color: #444; text-shadow: 0 0 3px white, 0 0 3px white, 0 0 3px white; line-height: 1.3; }
 
     /* Nearby park markers (shown when zoomed out below street level) */
@@ -1465,7 +1466,11 @@
         </label>
         <label class="checkbox-item">
           <input type="checkbox" id="filter-show-spread" onchange="onShowSpreadChange()">
-          Show spread &amp; height
+          Show spread
+        </label>
+        <label class="checkbox-item">
+          <input type="checkbox" id="filter-show-height" onchange="onShowSpreadChange()">
+          Show height
         </label>
       </div>
     </div>
@@ -2492,10 +2497,10 @@
     };
     html += pillRow('Form',         tree['Form'],      tagPill);
     html += pillRow('Condition',    tree['Condition'], conditionPill);
-    // Spread and Height rows (only while "Show spread & height" is on): the
-    // values for everyone, plus "Set spread" on enrolled devices, even when
-    // there's no spread yet.
-    if (spreadOn() && !tree._future) {
+    // Spread and Height rows (while "Show spread" or "Show height" is on): the
+    // values for everyone, plus "Set spread" / "Set height" on enrolled devices,
+    // even when there's no value yet.
+    if (sizeOn() && !tree._future) {
       const sp = (tree['Spread'] || '').toString().trim();
       const canSet = canContribute() && tree['Ref'];
       if (sp || canSet) {
@@ -2775,22 +2780,33 @@
     return true;
   }
 
+  // A marker's label: its short name ("Show labels"), its height ("Show height"),
+  // or both. '' when neither applies, e.g. "Show height" alone on a tree with no height.
+  function labelText(tree) {
+    const parts = [];
+    if (document.getElementById('filter-show-labels').checked) parts.push(esc(tree['Short name'] || tree['Scientific name'] || ''));
+    const ht = heightOn() && !tree._future ? (tree['Height'] || '').toString().trim() : '';
+    if (ht) parts.push(`<span class="lbl-height">${esc(ht)}${/^\d+(\.\d+)?$/.test(ht) ? ' m' : ''}</span>`);
+    return parts.filter(Boolean).join(' · ');
+  }
+
   function updateLabels() {
     const bounds = map.getBounds();
     let inView = 0;
-    const all = [...markers.values(), ...futureMarkers.values()];
-    all.forEach((marker) => {
+    const all = [...markers.entries(), ...futureMarkers.entries()].filter(([, m]) => m);
+    all.forEach(([, marker]) => {
       if (map.hasLayer(marker) && bounds.contains(marker.getLatLng())) inView++;
     });
     const labelThreshold = window.innerWidth <= 767 ? 20 : 80;
-    const showLabels = document.getElementById('filter-show-labels').checked &&
-                       (map.getZoom() >= 19 || inView < labelThreshold);
-    all.forEach((marker) => {
+    const zoomedIn = map.getZoom() >= 19 || inView < labelThreshold;
+    all.forEach(([tree, marker]) => {
       if (!map.hasLayer(marker)) return;
       const tooltip = marker.getTooltip();
       if (!tooltip) return;
-      if (showLabels && !tooltip.isOpen()) marker.openTooltip();
-      else if (!showLabels && tooltip.isOpen()) marker.closeTooltip();
+      const text = zoomedIn ? labelText(tree) : '';
+      if (text && tooltip.getContent() !== text) tooltip.setContent(text);
+      if (text && !tooltip.isOpen()) marker.openTooltip();
+      else if (!text && tooltip.isOpen()) marker.closeTooltip();
     });
   }
 
@@ -2917,6 +2933,7 @@
     if (document.getElementById('filter-non-native').checked)  params.set('nonnative',   '1');
     if (document.getElementById('filter-show-labels').checked) params.set('showlabels', '1');
     if (spreadOn()) params.set('spread', '1');
+    if (heightOn()) params.set('height', '1');
     if (wateringMode !== WATERING_MODE_DEFAULT) params.set('watering', wateringMode ? '1' : '0');
     const month = getSelectedMonth();
     if (month) params.set('month', month);
@@ -2986,7 +3003,9 @@
     if (params.get('hidesselfsown') === '1' && hideSelfSownEl) hideSelfSownEl.checked = true;
     if (params.get('nonnative')   === '1') document.getElementById('filter-non-native').checked  = true;
     if (params.get('showlabels') === '1') document.getElementById('filter-show-labels').checked = true;
-    if (params.get('spread') === '1') { document.getElementById('filter-show-spread').checked = true; onShowSpreadChange(); }
+    if (params.get('height') === '1') document.getElementById('filter-show-height').checked = true;
+    if (params.get('spread') === '1') document.getElementById('filter-show-spread').checked = true;
+    if (sizeOn()) onShowSpreadChange();
     if (params.has('watering')) setWateringMode(params.get('watering') === '1');
     if (params.has('month')) {
       const cb = document.querySelector(`#filter-months input[value="${params.get('month')}"]`);
@@ -3012,7 +3031,7 @@
     document.getElementById('filter-sci').selectedIndex   = 0;
     document.getElementById('filter-common').selectedIndex = 0;
     document.getElementById('filter-short').selectedIndex  = 0;
-    document.querySelectorAll('.filter-tag, .filter-condition, .filter-form, #filter-info, #filter-photo, #filter-no-photo, #filter-inat, #filter-non-native, #filter-hide-self-sown, #filter-show-labels, #filter-show-spread')
+    document.querySelectorAll('.filter-tag, .filter-condition, .filter-form, #filter-info, #filter-photo, #filter-no-photo, #filter-inat, #filter-non-native, #filter-hide-self-sown, #filter-show-labels, #filter-show-spread, #filter-show-height')
       .forEach(el => { el.checked = false; });
     document.querySelectorAll('#filter-months input').forEach(cb => { cb.checked = false; });
     document.querySelectorAll('.month-btn').forEach(el => el.classList.remove('selected'));
@@ -5166,9 +5185,9 @@
       condition:        tagifyEditCondition ? (tagifyEditCondition.value[0] || {}).value || '' : ''
     };
     // Spread and Height are only sent while their fields are shown, so they're
-    // never blanked by a save made with "Show spread & height" off.
+    // never blanked by a save made with "Show spread" and "Show height" both off.
     const editedTree = findTreeByRef(ref);
-    if (spreadOn() && editedTree && !editedTree._future) {
+    if (sizeOn() && editedTree && !editedTree._future) {
       for (const [key, label, eg] of [['spread', 'Spread', '12.5'], ['height', 'Height', '18']]) {
         const raw = form.elements[key].value.trim();
         if (raw) {
@@ -5261,6 +5280,11 @@
   function spreadOn() {
     return !!document.getElementById('filter-show-spread')?.checked;
   }
+  function heightOn() {
+    return !!document.getElementById('filter-show-height')?.checked;
+  }
+  // Either filter shows the Spread and Height rows in popups and the edit form
+  function sizeOn() { return spreadOn() || heightOn(); }
 
   function markerColour(tree) {
     if ((tree['Condition'] || '').trim() === 'Dead') return '#888888';
@@ -5283,12 +5307,14 @@
     });
   }
 
+  // Runs when "Show spread" or "Show height" changes
   function onShowSpreadChange() {
-    document.body.classList.toggle('show-spread', spreadOn());
-    if (!spreadOn()) { cancelSpreadMode(); cancelHeightMode(); }
-    // Popups are built once per marker, so rebuild them for the Spread row.
+    document.body.classList.toggle('show-spread', sizeOn());
+    if (!sizeOn()) { cancelSpreadMode(); cancelHeightMode(); }
+    // Popups are built once per marker, so rebuild them for the Spread/Height rows.
     markers.forEach((marker, tree) => marker.setPopupContent(buildPopup(tree)));
     updateSpreadCircles();
+    updateLabels();
   }
 
   function spreadToast(html) {
@@ -5567,9 +5593,11 @@
     try {
       await postToScript({ action: 'editTree', token: readContributorToken(), layer: treeLayer(tree), ref, height, tree: treeLabel(tree) });
       treeMarker(tree)?.setPopupContent(buildPopup(tree));
+      updateLabels();
       showToast(`Height set to ${(+height).toFixed(1)} m${note}`);
     } catch (err) {
       tree['Height'] = previous;
+      updateLabels();
       showToast('Failed to save height: ' + err.message);
     }
   }
