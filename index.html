@@ -253,7 +253,7 @@
     #map.height-tap-mode .leaflet-marker-icon { pointer-events: none; }
     #map.height-tap-mode { cursor: crosshair; }
 
-    /* "Distance from tree" panel: measuring height by the stick method */
+    /* "Set height" panel: measuring height by the stick method */
     #height-panel {
       display: none; position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
       z-index: 1500; width: min(380px, calc(100% - 24px)); box-sizing: border-box;
@@ -793,6 +793,10 @@
       transition: opacity 0.2s;
     }
     #add-toast.show { opacity: 1; }
+    /* The toast lets taps through to the map, except on its links (e.g. Cancel) */
+    #add-toast.show a { pointer-events: auto; }
+    #add-toast .toast-actions { display: flex; justify-content: center; gap: 4px; margin-top: 4px; }
+    #add-toast .toast-actions a { color: #fff; font-weight: 600; text-decoration: underline; padding: 6px 10px; }
 
     #hover-label {
       display: none;
@@ -1298,10 +1302,10 @@
   <div id="add-toast">Copied!</div>
   <div id="height-panel" role="dialog" aria-label="Measure tree height">
     <div class="hp-handle"></div>
-    <div class="hp-title">Distance from tree: <span id="hp-tree"></span></div>
+    <div class="hp-title">Set height: <span id="hp-tree"></span></div>
     <details class="hp-details" id="hp-details">
-      <summary>Estimate tree height: forester's method <span class="hp-explain"></span></summary>
-      <p class="hp-help">Hold a stick upright at arm's length, cut to the length from your eye
+      <summary>Set tree's height to your distance from the tree <span class="hp-explain"></span></summary>
+      <p class="hp-help">Forester's method: hold a stick upright at arm's length, cut to the length from your eye
         to your hand. Move until the stick exactly covers the tree, from base to top. Your
         distance from the trunk is then the tree's height. Work on level ground, from a side
         where the top is above the trunk. If measuring manually, 1 pace = ~0.5&nbsp;m.</p>
@@ -2421,7 +2425,10 @@
   function calcAge(tree) {
     const planted = parseInt(tree['Year planted']) || parseInt(tree['Est. year planted']) || null;
     if (!planted) return null;
-    const endYear = parseInt(tree['Year died']) || new Date().getFullYear();
+    const died = parseInt(tree['Year died']);
+    // A dead tree with no Year died has an unknown age: counting to this year would overstate it
+    if (!died && (tree['Condition'] || '').trim() === 'Dead') return null;
+    const endYear = died || new Date().getFullYear();
     return endYear - planted;
   }
 
@@ -2499,7 +2506,7 @@
       const ht = (tree['Height'] || '').toString().trim();
       if (ht || canSet) {
         html += `<div class="prop"><b>Height:</b> ${ht ? `<span>${esc(ht)}${/^\d+(\.\d+)?$/.test(ht) ? ' m' : ''}</span>` : ''}` +
-          (canSet ? `<a href="#" class="set-spread-link" onclick="startHeightMode('${treeRef}'); return false;">Distance from tree</a>` : '') +
+          (canSet ? `<a href="#" class="set-spread-link" onclick="startHeightMode('${treeRef}'); return false;">Set height</a>` : '') +
           `</div>`;
       }
     }
@@ -5385,7 +5392,7 @@
     container.addEventListener('pointercancel', () => { touchActive = false; });
   })();
 
-  // ── Height by the stick method: "Distance from tree" ─────────────────────────
+  // ── Height by the stick method: "Set height" ─────────────────────────────────
   // With an arm's-reach stick that just covers the tree, the tree's height
   // equals your distance from the trunk. The panel offers three ways to give
   // that distance: your GPS position, a tap on the map, or a typed number.
@@ -5406,8 +5413,8 @@
     const marker = treeMarker(tree);
     marker.closePopup();
     const centre = marker.getLatLng();
-    if (window.innerWidth <= 767) map.panTo(centre, { animate: true, duration: 0.3 });
-    heightTarget = { tree, centre, tapping: false, line: null };
+    // Leave the view alone: it's probably the one the user wants, showing both them and the tree
+    heightTarget = { tree, centre, tapping: false, pending: null, line: null, spot: null };
     document.getElementById('hp-tree').textContent = treeLabel(tree);
     document.getElementById('hp-distance').value = '';
     heightStatus('');
@@ -5417,16 +5424,31 @@
     document.getElementById('height-panel').classList.add('open');
   }
 
+  function clearHeightSpot() {
+    if (!heightTarget) return;
+    heightTarget.pending = null;
+    if (heightTarget.line) { map.removeLayer(heightTarget.line); heightTarget.line = null; }
+    if (heightTarget.spot) { map.removeLayer(heightTarget.spot); heightTarget.spot = null; }
+  }
+
   function stopHeightTapping() {
     if (!heightTarget) return;
     heightTarget.tapping = false;
-    if (heightTarget.line) { map.removeLayer(heightTarget.line); heightTarget.line = null; }
+    clearHeightSpot();
     document.getElementById('map').classList.remove('height-tap-mode');
     document.getElementById('hp-tap').classList.remove('active');
   }
 
+  function hideHeightToast() {
+    const toast = document.getElementById('add-toast');
+    clearTimeout(toastTimer);
+    toast.classList.remove('show');
+    toast.innerHTML = '';
+  }
+
   function cancelHeightMode() {
     if (!heightTarget) return;
+    if (heightTarget.tapping) hideHeightToast();
     stopHeightTapping();
     heightTarget = null;
     const panel = document.getElementById('height-panel');
@@ -5434,18 +5456,27 @@
     document.getElementById('hp-details').open = false;
   }
 
+  // Like Add tree's "Tap on map": hide the panel to free the screen and show the
+  // instruction briefly. The tap then gets a Confirm / Retry / Cancel toast.
   function startHeightTapping() {
     if (!heightTarget) return;
-    if (heightTarget.tapping) { stopHeightTapping(); heightStatus(''); return; }
     heightTarget.tapping = true;
+    clearHeightSpot();
     document.getElementById('map').classList.add('height-tap-mode');
-    document.getElementById('hp-tap').classList.add('active');
-    heightStatus(window.innerWidth <= 767 ? 'Tap where you were standing.' : 'Click where you were standing.');
+    document.getElementById('height-panel').classList.remove('open');
+    heightTapToast('');
   }
 
-  function previewHeightTap(latlng) {
-    if (!heightTarget || !heightTarget.tapping) return;
-    const d = map.distance(heightTarget.centre, latlng);
+  function heightTapToast(extra) {
+    const toast = document.getElementById('add-toast');
+    const verb = window.innerWidth <= 767 ? 'Tap' : 'Click';
+    toast.innerHTML = `${extra ? esc(extra) + '<br>' : ''}${verb} where you were standing<span id="height-tap-dist"></span>`;
+    toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove('show'), extra ? 5000 : 4000);
+  }
+
+  function drawHeightLine(latlng) {
     if (!heightTarget.line) {
       heightTarget.line = L.polyline([heightTarget.centre, latlng], {
         color: '#2a7ae2', weight: 2, dashArray: '5 5', interactive: false
@@ -5453,7 +5484,47 @@
     } else {
       heightTarget.line.setLatLngs([heightTarget.centre, latlng]);
     }
-    heightStatus(`Distance ${d.toFixed(1)} m`);
+  }
+
+  // Desktop: the dashed line follows the pointer until a spot is placed
+  function previewHeightTap(latlng) {
+    if (!heightTarget || !heightTarget.tapping || heightTarget.pending) return;
+    drawHeightLine(latlng);
+    const out = document.getElementById('height-tap-dist');
+    if (out) out.textContent = ` (${map.distance(heightTarget.centre, latlng).toFixed(1)} m)`;
+  }
+
+  // A tap marks the spot, draws the line to the tree and asks to confirm.
+  // Tapping again while asking moves the spot.
+  function placeHeightSpot(latlng) {
+    if (!heightTarget || !heightTarget.tapping) return;
+    const d = map.distance(heightTarget.centre, latlng);
+    if (d < 0.5 || d > HEIGHT_MAX_DISTANCE_M) {
+      clearHeightSpot();
+      heightTapToast(d < 0.5 ? 'That is too close to the tree.'
+        : `That is ${Math.round(d)} m from the tree; the most allowed is ${HEIGHT_MAX_DISTANCE_M} m.`);
+      return;
+    }
+    heightTarget.pending = latlng;
+    drawHeightLine(latlng);
+    if (!heightTarget.spot) {
+      heightTarget.spot = L.circleMarker(latlng, {
+        radius: 7, color: '#fff', weight: 2.5, fillColor: '#2a7ae2', fillOpacity: 1, interactive: false
+      }).addTo(map);
+    } else {
+      heightTarget.spot.setLatLng(latlng);
+    }
+    const toast = document.getElementById('add-toast');
+    toast.innerHTML = `${d.toFixed(1)} m from the tree<div class="toast-actions">` +
+      `<a href="#" id="hc-confirm">Confirm</a><a href="#" id="hc-retry">Retry</a><a href="#" id="hc-cancel">Cancel</a></div>`;
+    toast.classList.add('show');
+    clearTimeout(toastTimer);
+    document.getElementById('hc-confirm').onclick = (ev) => {
+      ev.preventDefault();
+      if (heightTarget && heightTarget.pending) setHeightFromDistance(map.distance(heightTarget.centre, heightTarget.pending));
+    };
+    document.getElementById('hc-retry').onclick = (ev) => { ev.preventDefault(); clearHeightSpot(); heightTapToast(''); };
+    document.getElementById('hc-cancel').onclick = (ev) => { ev.preventDefault(); cancelHeightMode(); };
   }
 
   function heightUseCurrentLocation() {
@@ -5479,9 +5550,11 @@
 
   async function setHeightFromDistance(distance, note = '') {
     if (!heightTarget) return;
-    if (!(distance >= 0.5)) { heightStatus('That is too close to the tree. Measure from further away.'); return; }
+    // While tapping, the panel is hidden, so problems go in the toast and tapping carries on
+    const problem = heightTarget.tapping ? heightTapToast : heightStatus;
+    if (!(distance >= 0.5)) { problem('That is too close to the tree. Measure from further away.'); return; }
     if (distance > HEIGHT_MAX_DISTANCE_M) {
-      heightStatus(`That is ${Math.round(distance)} m from the tree; the most allowed is ${HEIGHT_MAX_DISTANCE_M} m.`);
+      problem(`That is ${Math.round(distance)} m from the tree; the most allowed is ${HEIGHT_MAX_DISTANCE_M} m.`);
       return;
     }
     const { tree } = heightTarget;
@@ -5669,11 +5742,7 @@
   // ── Map click handler (both copy-mode and click-map-mode) ────────────────────
   map.on('click', e => {
     if (spreadTarget) { finishSpreadMode(e.latlng); return; }
-    if (heightTarget && heightTarget.tapping) {
-      previewHeightTap(e.latlng);
-      setHeightFromDistance(map.distance(heightTarget.centre, e.latlng));
-      return;
-    }
+    if (heightTarget && heightTarget.tapping) { placeHeightSpot(e.latlng); return; }
     // Calibration mode intercepts all clicks when active
     if (calibrateState && window._calClick) {
       window._calClick(e.latlng);
