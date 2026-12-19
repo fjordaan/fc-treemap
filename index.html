@@ -2045,19 +2045,21 @@
     try { speciesColours = JSON.parse(localStorage.getItem('fc-treemap-species-colours') || '{}'); } catch(e) {}
   }
 
-  // ── Family colour scheme (preview: ?scheme=family, or the ?devcolours menu) ──
+  // ── Colour scheme: family (default) or genus (?scheme=genus, or the ?devcolours menu) ──
   // Test of issue #13: hue by plant family, with the big genera split out so
   // cherries, crabapples and maples stay distinct; species are tints within
   // their group. The genus → family list lives here for the test only; the
   // plan is a Family column in the sheet.
   const COLOUR_SCHEME_KEY = 'fc-treemap-colour-scheme';
-  // ?scheme=family|live wins; otherwise the colour tool remembers the last
-  // choice. Without either, the live scheme is used.
+  // ?scheme=family|genus wins ('live' is the old name for genus, kept so old
+  // links still work); otherwise the colour tool remembers a genus choice.
+  // Without either, the family scheme is used.
   const COLOUR_SCHEME = (() => {
     const p = new URLSearchParams(window.location.search).get('scheme');
-    if (p === 'family' || p === 'live') return p;
-    if (!COLOUR_TOOL) return 'live';
-    try { return localStorage.getItem(COLOUR_SCHEME_KEY) === 'family' ? 'family' : 'live'; } catch (e) { return 'live'; }
+    if (p === 'family') return 'family';
+    if (p === 'genus' || p === 'live') return 'genus';
+    if (!COLOUR_TOOL) return 'family';
+    try { return localStorage.getItem(COLOUR_SCHEME_KEY) === 'genus' ? 'genus' : 'family'; } catch (e) { return 'family'; }
   })();
 
   const GENUS_FAMILY = {
@@ -2161,12 +2163,12 @@
   function setColourScheme(value) {
     try { localStorage.setItem(COLOUR_SCHEME_KEY, value); } catch (e) {}
     const url = new URL(window.location.href);
-    if (value === 'family') url.searchParams.set('scheme', 'family');
+    if (value === 'genus') url.searchParams.set('scheme', 'genus');
     else url.searchParams.delete('scheme');
     window.location.href = url.toString();
   }
 
-  // Any CSS colour the live scheme produces (hsl(...) or #hex) as #rrggbb,
+  // Any CSS colour the genus scheme produces (hsl(...) or #hex) as #rrggbb,
   // which the hex box and <input type="color"> need.
   function colourToHex(c) {
     if (!c) return '#888888';
@@ -2197,8 +2199,8 @@
       `<span class="ct-buttons"><button class="ct-export ct-clear" onclick="clearSpeciesColours()">Clear picks</button>` +
       `<button class="ct-export" onclick="exportSpeciesColours()">Copy JSON</button></span></div>` +
       `<div class="ct-scheme">Scheme: <select onchange="setColourScheme(this.value)">` +
-      `<option value="live"${COLOUR_SCHEME === 'live' ? ' selected' : ''}>Live</option>` +
-      `<option value="family"${COLOUR_SCHEME === 'family' ? ' selected' : ''}>Family preview (#13)</option>` +
+      `<option value="family"${COLOUR_SCHEME === 'family' ? ' selected' : ''}>Family</option>` +
+      `<option value="genus"${COLOUR_SCHEME === 'genus' ? ' selected' : ''}>Genus (old)</option>` +
       `</select></div>` +
       `<div id="ct-list"></div>`;
     document.body.appendChild(panel);
@@ -2947,7 +2949,7 @@
     if (currentAerialKey) params.set('aerial', currentAerialKey);
     if (futureLayerOn)    params.set('future', '1');
     const base = window.location.origin + window.location.pathname;
-    if (COLOUR_SCHEME === 'family') params.set('scheme', 'family');
+    if (COLOUR_SCHEME === 'genus') params.set('scheme', 'genus');
     return params.toString() ? `${base}?${params}` : base;
   }
 
