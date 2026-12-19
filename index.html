@@ -2942,6 +2942,7 @@
     if (map.hasLayer(baseLayers['Drone (May 2026)'])) params.set('drone', '1');
     if (map.hasLayer(sectionLayer))             params.set('sections',  '1');
     if (map.hasLayer(meadowLayer))              params.set('meadows',   '1');
+    if (map.hasLayer(gridLayer))                params.set('grids',     '1');
     if (pathsLayer && map.hasLayer(pathsLayer)) params.set('paths',     '1');
     if (currentAerialKey) params.set('aerial', currentAerialKey);
     if (futureLayerOn)    params.set('future', '1');
@@ -3016,6 +3017,7 @@
     else if (params.get('drone') === '1') { baseLayers['Street map'].remove(); baseLayers['Drone (May 2026)'].addTo(map); }
     if (params.get('sections')  === '1') sectionLayer.addTo(map);
     if (params.get('meadows')   === '1') meadowLayer.addTo(map);
+    if (params.get('grids')     === '1') gridLayer.addTo(map);
     // paths=1 is handled inside the KML fetch callback (layer loads asynchronously)
     const aerialParam = params.get('aerial');
     if (aerialParam) {
@@ -3557,7 +3559,49 @@
     interactive: false
   });
 
+  // Grave grids: the Council's 2002 section plans (grave rows and numbers), scanned,
+  // aligned to the sections and cleaned to dark ink on translucent paper by
+  // sections-edit/grids/gridfit.py. Only shown from zoom GRID_MIN_ZOOM in, so the
+  // images aren't fetched until they're readable.
+  const GRID_MIN_ZOOM = 19;
+  const GRID_IMAGES = [
+    {"sections": "1", "file": "grids/grid-1.png", "bounds": [[51.4806646, -0.2161438], [51.4816635, -0.2154089]]},
+    {"sections": "2 2B 2C", "file": "grids/grid-2-2B-2C.png", "bounds": [[51.4806529, -0.2166467], [51.4818243, -0.2158005]]},
+    {"sections": "2A", "file": "grids/grid-2A.png", "bounds": [[51.4813929, -0.2175627], [51.4818886, -0.2162337]]},
+    {"sections": "3", "file": "grids/grid-3.png", "bounds": [[51.480622, -0.2171014], [51.4817145, -0.2163101]]},
+    {"sections": "4", "file": "grids/grid-4.png", "bounds": [[51.4805903, -0.2175466], [51.4815942, -0.2167446]]},
+    {"sections": "5", "file": "grids/grid-5.png", "bounds": [[51.4807218, -0.2180106], [51.4815604, -0.2172475]]},
+    {"sections": "5A", "file": "grids/grid-5A.png", "bounds": [[51.4808287, -0.2179992], [51.4815499, -0.2172858]]},
+    {"sections": "6", "file": "grids/grid-6.png", "bounds": [[51.4804128, -0.2164093], [51.4807836, -0.2153686]]},
+    {"sections": "6A", "file": "grids/grid-6A.png", "bounds": [[51.4802073, -0.2163611], [51.4805882, -0.2154437]]},
+    {"sections": "6B 6C 6D", "file": "grids/grid-6B-6C-6D.png", "bounds": [[51.4796319, -0.2163074], [51.4803827, -0.2153237]]},
+    {"sections": "7", "file": "grids/grid-7.png", "bounds": [[51.4800395, -0.2168526], [51.4807193, -0.2161552]]},
+    {"sections": "7B", "file": "grids/grid-7B.png", "bounds": [[51.4795901, -0.2167185], [51.4801948, -0.2160291]]},
+    {"sections": "8 8A", "file": "grids/grid-8-8A.png", "bounds": [[51.4800867, -0.2172864], [51.4806842, -0.2166434]]},
+    {"sections": "8B", "file": "grids/grid-8B.png", "bounds": [[51.4795392, -0.2172039], [51.4803351, -0.2164858]]},
+    {"sections": "9", "file": "grids/grid-9.png", "bounds": [[51.480009, -0.2176767], [51.4804257, -0.2171]]},
+    {"sections": "9A", "file": "grids/grid-9A.png", "bounds": [[51.4785415, -0.217623], [51.4801639, -0.2167359]]},
+    {"sections": "10", "file": "grids/grid-10.png", "bounds": [[51.4787114, -0.2170604], [51.4796569, -0.2162819]]},
+    {"sections": "11 11A", "file": "grids/grid-11-11A.png", "bounds": [[51.4788751, -0.2165984], [51.4796987, -0.2158742]]},
+    {"sections": "12 12A", "file": "grids/grid-12-12A.png", "bounds": [[51.4790472, -0.216123], [51.4797705, -0.2152231]]},
+    {"sections": "13 13A", "file": "grids/grid-13-13A.png", "bounds": [[51.4793278, -0.2155772], [51.4803852, -0.2148128]]},
+    {"sections": "14 15", "file": "grids/grid-14-15.png", "bounds": [[51.4805519, -0.2155363], [51.4814201, -0.2130063]]},
+    {"sections": "16", "file": "grids/grid-16.png", "bounds": [[51.4802854, -0.2156167], [51.4806346, -0.2152466]]}
+  ];
+  const gridImages = L.layerGroup(GRID_IMAGES.map(g =>
+    L.imageOverlay(g.file, g.bounds, { pane: 'gridPane', interactive: false })));
+  const gridLayer = L.layerGroup();
+  function updateGridLayer() {
+    const show = map.getZoom() >= GRID_MIN_ZOOM;
+    if (show && !gridLayer.hasLayer(gridImages)) gridLayer.addLayer(gridImages);
+    if (!show && gridLayer.hasLayer(gridImages)) gridLayer.removeLayer(gridImages);
+  }
+  gridLayer.on('add', updateGridLayer);
+
   const map = L.map('map');
+  map.createPane('gridPane');
+  map.getPane('gridPane').style.zIndex = 380; // above aerials (300), below spread circles (390) and sections (400)
+  map.getPane('gridPane').style.pointerEvents = 'none';
   map.createPane('waterDropPane');
   map.getPane('waterDropPane').style.zIndex = 620;
   map.getPane('waterDropPane').style.pointerEvents = 'none';
@@ -3565,7 +3609,7 @@
   map.getPane('aerialPane').style.zIndex = 300; // above tiles (200), below overlays/markers (400+)
   map.getPane('aerialPane').style.pointerEvents = 'none';
   baseLayers['Street map'].addTo(map);
-  const layerControl = L.control.layers(baseLayers, { 'Section layout': sectionLayer, 'No mow meadows': meadowLayer }, { position: 'bottomleft' }).addTo(map);
+  const layerControl = L.control.layers(baseLayers, { 'Section layout': sectionLayer, 'Grave grids': gridLayer, 'No mow meadows': meadowLayer }, { position: 'bottomleft' }).addTo(map);
 
   const parkMarkerLayer = L.layerGroup();
   const PARK_ZOOM_THRESHOLD = 19;  // dot visible below this zoom level
@@ -3587,6 +3631,7 @@
 
   map.on('zoomend', updateKmlWeights);
   map.on('zoomend', () => { if (map.hasLayer(sectionLayer)) updateSectionLabels(); });
+  map.on('zoomend', () => { if (map.hasLayer(gridLayer)) updateGridLayer(); });
 
   fetch('Paths%20and%20structures%20(edited).kml')
     .then(r => r.text())
