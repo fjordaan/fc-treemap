@@ -3387,8 +3387,12 @@
   // ── MAP SETUP ────────────────────────────────────────────────────────────────
   const SHEET_ID = '16056CHjRL4-hbd4hbIb1czvrryGKcwMFYWCDeMDDAHM';
   const CSV_URL  = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv`;
-  const HISTORY_CSV_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent('History')}`;
-  const FUTURE_CSV_URL  = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&headers=1&sheet=${encodeURIComponent('Future trees')}`;
+  // Tabs by gid (from the sheet URL's #gid=…), through the plain CSV export.
+  // Not gviz/tq: that guesses each column's type from most of its values and
+  // blanks the rest — e.g. History's Ref column, mostly old numeric refs
+  // (48033.21595), came back empty for every permanent Ref (k41bs2).
+  const HISTORY_CSV_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=20147646`;   // History
+  const FUTURE_CSV_URL  = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=1319508853`; // Future trees
   applyContributorGate();
 
   const baseLayers = {
