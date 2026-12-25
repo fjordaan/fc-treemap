@@ -1874,6 +1874,19 @@
     );
   }
 
+  // The user's own location (#16): a stick figure instead of a generic dot.
+  // The limbs are drawn twice, wide white under narrow blue, so the figure
+  // has a white outline and stays visible on dark tiles.
+  function userLocationIcon() {
+    const limbs = 'M12 9 L12 15.5 M12 11 L7.5 9.5 M12 11 L16.5 9.5 M12 15.5 L8.5 21 M12 15.5 L15.5 21';
+    // 24-unit drawing shown at 32 px, a bit bigger than tree markers
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="32" height="32">` +
+      `<path d="${limbs}" stroke="white" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>` +
+      `<path d="${limbs}" stroke="#1a5fd0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>` +
+      `<circle cx="12" cy="5.5" r="3.2" fill="#1a5fd0" stroke="white" stroke-width="1.5"/>` +
+      `</svg>`;
+  }
+
   function questionIcon(fill) {
     return svgTag(
       `<circle cx="12" cy="12" r="10" fill="${fill}" stroke="white" stroke-width="2"/>` +
@@ -5927,12 +5940,8 @@
           interactive: false
         }).addTo(map);
 
-        locationDot = L.circleMarker(latlng, {
-          radius: 8,
-          color: 'white',
-          weight: 2,
-          fillColor: '#4a90e2',
-          fillOpacity: 1,
+        locationDot = L.marker(latlng, {
+          icon: L.divIcon({ className: '', html: userLocationIcon(), iconSize: [32, 32], iconAnchor: [16, 16] }),
           interactive: false
         }).addTo(map);
       } else {
