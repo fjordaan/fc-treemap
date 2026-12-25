@@ -24,6 +24,16 @@
  * layer: 'future', in which case they work on the "Future trees" tab
  * (planned trees, shown on the map's "Future trees" layer).
  *
+ * TREE IDS (#17)
+ * --------------
+ * Each tree has a permanent 'Ref': six lowercase letters/digits, written
+ * only by this script, never a formula, and unchanged when the tree is
+ * moved. 'OldRef' is the earlier lat/lng-derived ref (a per-row formula,
+ * e.g. 48033.21595), kept so links shared before #17 still work. The two
+ * can't be confused: an OldRef always contains a '.', a Ref never does.
+ * A tree is found by Ref, then OldRef, then its Latitude/Longitude — see
+ * findTreeRow(). Both tabs (trees_master and Future trees) work this way.
+ *
  * SETUP
  * -----
  * 1. In script.google.com create a new project and paste this entire file.
@@ -38,6 +48,10 @@
  *
  * After editing this file later, use Deploy → Manage deployments → Edit →
  * Version: New version, so the /exec URL stays the same.
+ *
+ * Permanent IDs (#17), once per sheet, on both tabs (trees_master and
+ * Future trees): rename the 'Ref' header to 'OldRef', add an empty column
+ * headed 'Ref', deploy this version, then run backfillTreeIds() once.
  */
 
 const SHEET_ID       = '16056CHjRL4-hbd4hbIb1czvrryGKcwMFYWCDeMDDAHM'; // Fulham Cemetery tree master sheet
@@ -159,23 +173,90 @@ function withScriptLock(data, fn) {
   }
 }
 
-// Ref as the trees_master formula produces it: the first five decimal
-// digits of the latitude, a dot, then the first five of the longitude
-// (51.4803383, -0.215956 → 48033.21595). Used on a sheet with no Ref formula
-// to copy, which is the case for the Future trees tab until it has rows.
-function refFromLatLng(lat, lng) {
-  const digits = n => (String(Math.abs(n)).split('.')[1] || '').concat('00000').slice(0, 5);
-  return digits(lat) + '.' + digits(lng);
+// ── Permanent tree IDs ────────────────────────────────────────────────────────
+// See TREE IDS at the top. Ported from park-treemap (#12, #32), adapted to
+// this sheet's header-only row 1 (data starts at FIRST_DATA_ROW).
+const TREE_ID_LENGTH = 6;
+const TREE_ID_CHARS  = '0123456789abcdefghijklmnopqrstuvwxyz';
+
+function randomTreeId() {
+  let id = '';
+  for (let i = 0; i < TREE_ID_LENGTH; i++) {
+    id += TREE_ID_CHARS.charAt(Math.floor(Math.random() * TREE_ID_CHARS.length));
+  }
+  return id;
 }
 
-// Writes the computed Ref into a row whose Ref cell isn't a formula, as text
-// so a trailing zero isn't lost. Returns the Ref now in the row.
-function fillRefIfNoFormula(sheet, rowNum, refCol, lat, lng) {
-  const cell = sheet.getRange(rowNum, refCol);
-  if (cell.getFormula()) return cell.getValue();
-  const ref = refFromLatLng(lat, lng);
-  cell.setNumberFormat('@').setValue(ref);
-  return ref;
+// Every Ref already used on either tab, so an ID stays unique even when a
+// planned tree is later moved over to trees_master with its Ref.
+function usedTreeIds() {
+  const ss = SpreadsheetApp.openById(SHEET_ID);
+  const used = new Set();
+  [TREES_SHEET, FUTURE_SHEET].forEach(name => {
+    const sheet = ss.getSheetByName(name);
+    if (!sheet) return;
+    const idCol = headersOf(sheet).indexOf('Ref') + 1;
+    const lastRow = sheet.getLastRow();
+    if (!idCol || lastRow < FIRST_DATA_ROW) return;
+    sheet.getRange(FIRST_DATA_ROW, idCol, lastRow - FIRST_DATA_ROW + 1, 1).getValues()
+      .forEach(r => { const v = String(r[0] || '').trim(); if (v) used.add(v); });
+  });
+  return used;
+}
+
+// A new ID not in `used` (re-rolls on a clash), added to `used`.
+function genTreeId(used) {
+  used = used || usedTreeIds();
+  let id;
+  do { id = randomTreeId(); } while (used.has(id));
+  used.add(id);
+  return id;
+}
+
+// Gives this row a permanent Ref if it hasn't one yet, and returns it either
+// way. A tab with no 'Ref' column (the sheet not yet changed for #17) makes
+// this a no-op returning '', so the script still works there as before.
+function ensureTreeId(sheet, headers, rowNum) {
+  const idCol = headers.indexOf('Ref') + 1;
+  if (!idCol || headers.indexOf('OldRef') === -1) return '';
+  const cell = sheet.getRange(rowNum, idCol);
+  const existing = String(cell.getValue() || '').trim();
+  if (existing) return existing;
+  const id = genTreeId();
+  cell.setNumberFormat('@').setValue(id);
+  return id;
+}
+
+// One-time, run by hand (choose it in the editor's function menu → Run)
+// after adding the 'Ref' column and deploying this version: gives every
+// tree on both tabs a Ref straight away, so "Copy link" hands out
+// permanent links for all trees, not just the ones changed since.
+// Safe to run again: rows that already have a Ref keep it.
+function backfillTreeIds() {
+  const ss = SpreadsheetApp.openById(SHEET_ID);
+  const used = usedTreeIds();
+  [TREES_SHEET, FUTURE_SHEET].forEach(name => {
+    const sheet = ss.getSheetByName(name);
+    if (!sheet) { Logger.log('Sheet "' + name + '" not found'); return; }
+    const headers = headersOf(sheet);
+    const idCol = headers.indexOf('Ref') + 1;
+    if (!idCol || headers.indexOf('OldRef') === -1) {
+      Logger.log(name + ': needs both a "Ref" and an "OldRef" column first — skipped.');
+      return;
+    }
+    const lastRow = sheet.getLastRow();
+    if (lastRow < FIRST_DATA_ROW) { Logger.log(name + ': no rows.'); return; }
+    const range  = sheet.getRange(FIRST_DATA_ROW, idCol, lastRow - FIRST_DATA_ROW + 1, 1);
+    const values = range.getValues();
+    let assigned = 0;
+    for (let i = 0; i < values.length; i++) {
+      if (String(values[i][0] || '').trim()) continue;
+      values[i][0] = genTreeId(used);
+      assigned++;
+    }
+    range.setNumberFormat('@').setValues(values);
+    Logger.log(name + ': gave a Ref to ' + assigned + ' row(s) of ' + values.length + '.');
+  });
 }
 
 function headersOf(sheet) {
@@ -199,13 +280,11 @@ function handleFeedback(data) {
 // moment it happens. `count` is only meaningful for 'appendPhotos'; leave it
 // undefined elsewhere.
 //
-// `prevRef` is only meaningful for 'repositionTree' (Ref is lat/lng-derived,
-// so moving a tree changes it) — it records the Ref this tree had *before*
-// this particular move. Combined with handleRepositionTree's forward-rewrite
-// of this row's own 'Ref' column on every later move of the same tree,
-// `prevRef` always resolves to the tree's *current* Ref in a single lookup,
-// however many times it's moved since — see resolveStaleRef() in index.html,
-// which a stale shared/bookmarked tree URL falls back to.
+// `prevRef` is only meaningful for 'repositionTree': the tree's OldRef just
+// before this move (OldRef is lat/lng-derived, so the move changes it),
+// while `ref` is its permanent Ref. resolveStaleRef() in index.html walks
+// these Prev Ref → Ref pairs, which is how a link shared before #17 still
+// finds a tree however often it has moved since.
 function appendHistory(action, ref, treeLabel, count, prevRef) {
   const ss = SpreadsheetApp.openById(SHEET_ID);
   let sheet = ss.getSheetByName(HISTORY_SHEET);
@@ -224,45 +303,71 @@ function appendHistory(action, ref, treeLabel, count, prevRef) {
 }
 
 // ── Locate a tree row ─────────────────────────────────────────────────────────
-// Returns { rowNum, photoCol } if the tree is found, null if not, or
-// { error } if the sheet is missing a required column.
-function findTreeRow(sheet, ref) {
-  const headers  = headersOf(sheet);
-  const refCol   = headers.indexOf('Ref') + 1;
-  const photoCol = headers.indexOf('Photo') + 1;
-  if (!refCol || !photoCol) return { error: 'Ref or Photo column not found' };
+// True if lat/lng are both present, i.e. usable to find a row by position.
+function hasLatLng(lat, lng) {
+  return lat !== undefined && lat !== '' && lng !== undefined && lng !== '';
+}
+
+// Returns { rowNum, photoCol, headers } if the tree is found, null if not,
+// or { error } if the sheet is missing a required column. Tries, in order:
+//   1. the permanent Ref (exact text match);
+//   2. the legacy OldRef, compared as a number as well as text, since it may
+//      be stored as 48098.2141 or "48098.21410" — the same tree. On a tab not
+//      yet changed for #17, 'Ref' still holds these, so it gets the same
+//      numeric comparison there;
+//   3. the tree's own Latitude/Longitude, when given — for a row with
+//      neither (e.g. typed into the sheet by hand, formula not filled in).
+function findTreeRow(sheet, ref, lat, lng) {
+  const headers   = headersOf(sheet);
+  const idCol     = headers.indexOf('Ref') + 1;
+  const oldRefCol = headers.indexOf('OldRef') + 1;
+  const photoCol  = headers.indexOf('Photo') + 1;
+  const latCol    = headers.indexOf('Latitude') + 1;
+  const lngCol    = headers.indexOf('Longitude') + 1;
+  if (!photoCol) return { error: 'Photo column not found' };
   const lastRow = sheet.getLastRow();
   if (lastRow < FIRST_DATA_ROW) return null;
-  const refs = sheet.getRange(FIRST_DATA_ROW, refCol, lastRow - FIRST_DATA_ROW + 1, 1).getValues();
-  // Numeric comparison: a Ref may be stored as a number or as text, so
-  // "48098.21410" and 48098.2141 are the same tree.
-  const target = parseFloat(ref);
-  for (let i = 0; i < refs.length; i++) {
-    if (String(refs[i][0]) === String(ref) || parseFloat(refs[i][0]) === target) {
-      return { rowNum: i + FIRST_DATA_ROW, photoCol: photoCol };
+  const n = lastRow - FIRST_DATA_ROW + 1;
+  const found = i => ({ rowNum: i + FIRST_DATA_ROW, photoCol: photoCol, headers: headers });
+  const legacyCol = oldRefCol || idCol; // where lat/lng-derived refs live
+  if (ref && idCol && idCol !== legacyCol) {
+    const ids = sheet.getRange(FIRST_DATA_ROW, idCol, n, 1).getValues();
+    for (let i = 0; i < n; i++) {
+      if (ids[i][0] !== '' && String(ids[i][0]).trim() === String(ref)) return found(i);
+    }
+  }
+  if (ref && legacyCol) {
+    const refs = sheet.getRange(FIRST_DATA_ROW, legacyCol, n, 1).getValues();
+    const target = parseFloat(ref);
+    const numeric = String(ref).indexOf('.') !== -1 && !isNaN(target);
+    for (let i = 0; i < n; i++) {
+      if (refs[i][0] === '') continue;
+      if (String(refs[i][0]) === String(ref) || (numeric && parseFloat(refs[i][0]) === target)) return found(i);
+    }
+  }
+  if (hasLatLng(lat, lng) && latCol && lngCol) {
+    const targetLat = parseFloat(lat), targetLng = parseFloat(lng);
+    if (!isNaN(targetLat) && !isNaN(targetLng)) {
+      const lats = sheet.getRange(FIRST_DATA_ROW, latCol, n, 1).getValues();
+      const lngs = sheet.getRange(FIRST_DATA_ROW, lngCol, n, 1).getValues();
+      for (let i = 0; i < n; i++) {
+        if (parseFloat(lats[i][0]) === targetLat && parseFloat(lngs[i][0]) === targetLng) return found(i);
+      }
     }
   }
   return null;
 }
 
-// Used right after handleAddTree appends and sorts, to find the new row and
-// read back the Ref its formula has just computed.
-function findTreeRowByLatLng(sheet, lat, lng) {
-  const headers = headersOf(sheet);
-  const latCol = headers.indexOf('Latitude') + 1;
-  const lngCol = headers.indexOf('Longitude') + 1;
-  const refCol = headers.indexOf('Ref') + 1;
-  if (!latCol || !lngCol || !refCol) return null;
-  const lastRow = sheet.getLastRow();
-  if (lastRow < FIRST_DATA_ROW) return null;
-  const vals = sheet.getRange(FIRST_DATA_ROW, 1, lastRow - FIRST_DATA_ROW + 1, sheet.getLastColumn()).getValues();
-  for (let i = 0; i < vals.length; i++) {
-    if (parseFloat(vals[i][latCol - 1]) === parseFloat(lat) &&
-        parseFloat(vals[i][lngCol - 1]) === parseFloat(lng)) {
-      return { rowNum: i + FIRST_DATA_ROW, refCol: refCol };
-    }
-  }
-  return null;
+// The ref to report for this row in History and to the client: its Ref
+// (assigned now if missing), or on a tab not yet changed for #17, the ref
+// the client sent.
+function rowRef(sheet, row, data) {
+  return ensureTreeId(sheet, row.headers, row.rowNum) || data.ref || '';
+}
+
+// 'Tree not found' message naming whatever the client identified it by.
+function notFound(data) {
+  return jsonResponse({ status: 'error', message: 'Tree not found: ' + (data.ref || (data.lat + ', ' + data.lng)) });
 }
 
 function splitPhotos(cellValue) {
@@ -299,7 +404,13 @@ function handleAddTree(data) {
     set('Condition',         data.condition);
     set('Photo',             data.photos);
 
-    // Formula columns (Ref, Map link, Treemap link, Est. age, …) are per-row
+    // The permanent Ref goes straight into the new row (if the tab has the
+    // #17 columns), so there's nothing to read back after the sort.
+    const hasIds = col('Ref') >= 0 && col('OldRef') >= 0;
+    const id = hasIds ? genTreeId() : '';
+    if (hasIds) row[col('Ref')] = id;
+
+    // Formula columns (OldRef, Map link, Treemap link, Est. age, …) are per-row
     // formulas. Copy every formula from the current last row into the new
     // one in R1C1 form, so its relative references point at the new row.
     // Only cells the new row leaves blank are filled.
@@ -324,27 +435,22 @@ function handleAddTree(data) {
            .sort(sortSpec);
     }
 
-    // Locate the new row by its own Lat/Lng (stable wherever the sort moved
-    // it) to read the Ref the History entry should link to.
-    SpreadsheetApp.flush();
-    const found  = findTreeRowByLatLng(sheet, lat, lng);
-    const newRef = found ? fillRefIfNoFormula(sheet, found.rowNum, found.refCol, lat, lng) : '';
-    logHistory(data, 'addTree', newRef);
-
-    return jsonResponse({ status: 'ok', ref: newRef });
+    logHistory(data, 'addTree', id);
+    return jsonResponse({ status: 'ok', id: id });
   });
 }
 
 // ── Edit an existing tree ─────────────────────────────────────────────────────
-// Updates the editable fields of a tree row identified by Ref. Never touches
-// Ref, Latitude, Longitude, Photo, or the formula columns. No re-sort.
+// Updates the editable fields of a tree row. Never touches Ref, OldRef,
+// Latitude, Longitude, Photo, or the formula columns. No re-sort.
 function handleEditTree(data) {
-  if (!data.ref) return jsonResponse({ status: 'error', message: 'Missing ref' });
+  if (!data.ref && !hasLatLng(data.lat, data.lng)) return jsonResponse({ status: 'error', message: 'Missing ref' });
   const sheet   = treesSheet(data);
   const headers = headersOf(sheet);
-  const row = findTreeRow(sheet, data.ref);
+  const row = findTreeRow(sheet, data.ref, data.lat, data.lng);
   if (row && row.error) return jsonResponse({ status: 'error', message: row.error });
-  if (!row) return jsonResponse({ status: 'error', message: 'Tree not found: ' + data.ref });
+  if (!row) return notFound(data);
+  const id = rowRef(sheet, row, data);
   const set = (colName, value) => {
     const i = headers.indexOf(colName);
     if (i >= 0 && value !== undefined) sheet.getRange(row.rowNum, i + 1).setValue(value || '');
@@ -362,24 +468,42 @@ function handleEditTree(data) {
   set('Condition',         data.condition);
   set('Spread',            data.spread);
   set('Height',            data.height);
-  logHistory(data, 'editTree', data.ref);
-  return jsonResponse({ status: 'ok' });
+  logHistory(data, 'editTree', id);
+  return jsonResponse({ status: 'ok', id: id });
 }
 
 // ── Reposition a tree (update Latitude / Longitude only) ─────────────────────
+// The tree is found by data.ref, or by where it was *before* the move
+// (data.fromLat/fromLng) — never by data.lat/lng, the destination, which
+// matches nothing on the sheet yet.
 function handleRepositionTree(data) {
-  if (!data.ref || data.lat === undefined || data.lng === undefined) {
+  if ((!data.ref && !hasLatLng(data.fromLat, data.fromLng)) || data.lat === undefined || data.lng === undefined) {
     return jsonResponse({ status: 'error', message: 'Missing ref, lat, or lng' });
   }
   const lat = parseFloat(data.lat);
   const lng = parseFloat(data.lng);
   if (isNaN(lat) || isNaN(lng)) return jsonResponse({ status: 'error', message: 'Invalid lat/lng' });
-  const ss      = SpreadsheetApp.openById(SHEET_ID);
   const sheet   = treesSheet(data);
   const headers = headersOf(sheet);
-  const row = findTreeRow(sheet, data.ref);
+  const row = findTreeRow(sheet, data.ref, data.fromLat, data.fromLng);
   if (row && row.error) return jsonResponse({ status: 'error', message: row.error });
-  if (!row) return jsonResponse({ status: 'error', message: 'Tree not found: ' + data.ref });
+  if (!row) return notFound(data);
+
+  // With a permanent Ref, a move is just a lat/lng update: the Ref, and every
+  // link built from it, stays the same. But OldRef is still a lat/lng
+  // formula, so the move changes it — and links shared before #17 use it.
+  // So the History row records the OldRef from just *before* the move as
+  // Prev Ref, with the permanent Ref: resolveStaleRef() in index.html then
+  // follows any old link, through the moves before #17, to this Ref.
+  // Earlier History rows needn't change. (Read it before Lat/Lng change.)
+  const oldRefCol = headers.indexOf('OldRef') + 1;
+  const prevRef = (oldRefCol && String(sheet.getRange(row.rowNum, oldRefCol).getValue() || '').trim()) || data.ref || '';
+  const id = ensureTreeId(sheet, headers, row.rowNum);
+  if (!id) {
+    // A tab without the #17 columns: its Ref is still the lat/lng formula
+    // and would change with the move, which this version no longer tracks.
+    return jsonResponse({ status: 'error', message: 'This tab needs "Ref" and "OldRef" columns before trees can be moved (see #17).' });
+  }
   const set = (colName, value) => {
     const i = headers.indexOf(colName);
     if (i >= 0) sheet.getRange(row.rowNum, i + 1).setValue(value);
@@ -387,50 +511,25 @@ function handleRepositionTree(data) {
   set('Latitude',  lat);
   set('Longitude', lng);
 
-  // Ref is derived from Lat/Lng, so this tree's Ref just changed. Flush,
-  // then re-read it at the same row.
-  SpreadsheetApp.flush();
-  const refCol = headers.indexOf('Ref') + 1;
-  const newRef = refCol ? fillRefIfNoFormula(sheet, row.rowNum, refCol, lat, lng) : '';
-
-  // Keep this tree's History chain linked: rewrite every History row that
-  // recorded the pre-move Ref to the new one.
-  const historySheet = ss.getSheetByName(HISTORY_SHEET);
-  if (historySheet && newRef && !isFuture(data)) {
-    const hLastRow = historySheet.getLastRow();
-    if (hLastRow > 1) {
-      const hHeaders = historySheet.getRange(1, 1, 1, historySheet.getLastColumn()).getValues()[0];
-      const hRefCol = hHeaders.indexOf('Ref') + 1;
-      if (hRefCol) {
-        const hRefs = historySheet.getRange(2, hRefCol, hLastRow - 1, 1).getValues();
-        // Compare numerically as well as as text, like findTreeRow: a Ref may be
-        // stored as a number (48098.2141) or as text ("48098.21410").
-        const oldRef = parseFloat(data.ref);
-        for (let i = 0; i < hRefs.length; i++) {
-          if (String(hRefs[i][0]) === String(data.ref) || parseFloat(hRefs[i][0]) === oldRef) {
-            historySheet.getRange(i + 2, hRefCol).setValue(newRef);
-          }
-        }
-      }
-    }
-  }
-
-  logHistory(data, 'repositionTree', newRef, undefined, data.ref);
-  return jsonResponse({ status: 'ok', ref: newRef });
+  logHistory(data, 'repositionTree', id, undefined, prevRef);
+  return jsonResponse({ status: 'ok', id: id });
 }
 
 // ── Delete a tree ─────────────────────────────────────────────────────────────
 // Removes the row. Google Photos images are left where they are — only their
 // reference in the sheet disappears along with the row.
 function handleDeleteTree(data) {
-  if (!data.ref) return jsonResponse({ status: 'error', message: 'Missing ref' });
+  if (!data.ref && !hasLatLng(data.lat, data.lng)) return jsonResponse({ status: 'error', message: 'Missing ref' });
   return withScriptLock(data, () => {
     const sheet = treesSheet(data);
-    const row = findTreeRow(sheet, data.ref);
+    const row = findTreeRow(sheet, data.ref, data.lat, data.lng);
     if (row && row.error) return jsonResponse({ status: 'error', message: row.error });
-    if (!row) return jsonResponse({ status: 'error', message: 'Tree not found: ' + data.ref });
+    if (!row) return notFound(data);
+    // Its Ref if it has one; no point giving one to a row about to go.
+    const idCol = row.headers.indexOf('Ref') + 1;
+    const id = (idCol && row.headers.indexOf('OldRef') !== -1 && String(sheet.getRange(row.rowNum, idCol).getValue() || '').trim()) || data.ref;
     sheet.deleteRow(row.rowNum);
-    logHistory(data, 'deleteTree', data.ref);
+    logHistory(data, 'deleteTree', id);
     return jsonResponse({ status: 'ok' });
   });
 }
@@ -439,7 +538,7 @@ function handleDeleteTree(data) {
 // data.urls are Google Photos image URLs. Wrapped in a script lock so two
 // simultaneous changes to the same tree can't lose data.
 function handleAppendPhotos(data) {
-  if (!data.ref || !Array.isArray(data.urls) || data.urls.length === 0) {
+  if ((!data.ref && !hasLatLng(data.lat, data.lng)) || !Array.isArray(data.urls) || data.urls.length === 0) {
     return jsonResponse({ status: 'error', message: 'Missing ref or urls' });
   }
   // Commas separate photos in the cell, so a URL can't contain one.
@@ -448,26 +547,28 @@ function handleAppendPhotos(data) {
   }
   return withScriptLock(data, () => {
     const sheet = treesSheet(data);
-    const row = findTreeRow(sheet, data.ref);
+    const row = findTreeRow(sheet, data.ref, data.lat, data.lng);
     if (row && row.error) return jsonResponse({ status: 'error', message: row.error });
-    if (!row) return jsonResponse({ status: 'error', message: 'Tree not found: ' + data.ref });
+    if (!row) return notFound(data);
+    const id = rowRef(sheet, row, data);
     const cell = sheet.getRange(row.rowNum, row.photoCol);
     const next = splitPhotos(cell.getValue()).concat(data.urls).join(',');
     cell.setValue(next);
-    logHistory(data, 'appendPhotos', data.ref, data.urls.length);
-    return jsonResponse({ status: 'ok', photos: next });
+    logHistory(data, 'appendPhotos', id, data.urls.length);
+    return jsonResponse({ status: 'ok', photos: next, id: id });
   });
 }
 
 // ── Remove a photo from a tree ────────────────────────────────────────────────
 // Strips the URL from the Photo cell. The image itself stays in Google Photos.
 function handleRemovePhoto(data) {
-  if (!data.ref || !data.url) return jsonResponse({ status: 'error', message: 'Missing ref or url' });
+  if ((!data.ref && !hasLatLng(data.lat, data.lng)) || !data.url) return jsonResponse({ status: 'error', message: 'Missing ref or url' });
   return withScriptLock(data, () => {
     const sheet = treesSheet(data);
-    const row = findTreeRow(sheet, data.ref);
+    const row = findTreeRow(sheet, data.ref, data.lat, data.lng);
     if (row && row.error) return jsonResponse({ status: 'error', message: row.error });
-    if (!row) return jsonResponse({ status: 'error', message: 'Tree not found: ' + data.ref });
+    if (!row) return notFound(data);
+    const id = rowRef(sheet, row, data);
     const cell = sheet.getRange(row.rowNum, row.photoCol);
     const existing = splitPhotos(cell.getValue());
     if (existing.indexOf(data.url) === -1) {
@@ -475,8 +576,8 @@ function handleRemovePhoto(data) {
     }
     const next = existing.filter(p => p !== data.url).join(',');
     cell.setValue(next);
-    logHistory(data, 'removePhoto', data.ref);
-    return jsonResponse({ status: 'ok', photos: next });
+    logHistory(data, 'removePhoto', id);
+    return jsonResponse({ status: 'ok', photos: next, id: id });
   });
 }
 
@@ -485,14 +586,15 @@ function handleRemovePhoto(data) {
 // of what's there now — this guards against a stale client silently losing
 // or duplicating a photo.
 function handleReorderPhotos(data) {
-  if (!data.ref || !Array.isArray(data.order) || data.order.length === 0) {
+  if ((!data.ref && !hasLatLng(data.lat, data.lng)) || !Array.isArray(data.order) || data.order.length === 0) {
     return jsonResponse({ status: 'error', message: 'Missing ref or order' });
   }
   return withScriptLock(data, () => {
     const sheet = treesSheet(data);
-    const row = findTreeRow(sheet, data.ref);
+    const row = findTreeRow(sheet, data.ref, data.lat, data.lng);
     if (row && row.error) return jsonResponse({ status: 'error', message: row.error });
-    if (!row) return jsonResponse({ status: 'error', message: 'Tree not found: ' + data.ref });
+    if (!row) return notFound(data);
+    const id = rowRef(sheet, row, data);
     const cell = sheet.getRange(row.rowNum, row.photoCol);
     const existing = splitPhotos(cell.getValue());
     const sameSet = existing.length === data.order.length &&
@@ -502,7 +604,7 @@ function handleReorderPhotos(data) {
     }
     const next = data.order.join(',');
     cell.setValue(next);
-    logHistory(data, 'reorderPhotos', data.ref);
-    return jsonResponse({ status: 'ok', photos: next });
+    logHistory(data, 'reorderPhotos', id);
+    return jsonResponse({ status: 'ok', photos: next, id: id });
   });
 }

@@ -54,7 +54,8 @@ The tree database has the following properties:
 
 | Label             | Properties & purpose                     |
 | ----------------- | ---------------------------------------- |
-| Ref               | Unique reference in the form xxxxx.yyyyy |
+| Ref               | Permanent unique ID, six lowercase letters/digits (e.g. `k3x9q2`), assigned by the Apps Script; unchanged when the tree moves (#17) |
+| OldRef            | Earlier reference derived from the position, in the form xxxxx.yyyyy (per-row formula); kept so links shared before #17 still work |
 | Map link          | Link to Google Map                       |
 | FCF number        | Number given to new trees                |
 | Scientific name   |                                          |

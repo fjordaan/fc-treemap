@@ -2468,9 +2468,13 @@
     const ageSuffix = age !== null ? `(Age: ${age})` : '';
 
     let html = `<div class="tree-popup">`;
-    const treeRef = (tree['Ref'] || '').replace(/'/g, '\\\'');
-    const editBtn = (canContribute() && tree['Ref'])
-      ? `<button class="popup-edit-btn" onclick="openEditTreeModal('${treeRef}')" title="Edit this tree"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>`
+    // treeRef is the tree's shareable ref (may be empty), for Copy link;
+    // domKey only finds this tree again from an onclick, and is never sent
+    // to the server — see treeDomKey().
+    const treeRef = treeRefOf(tree).replace(/'/g, '\\\'');
+    const domKey  = treeDomKey(tree).replace(/'/g, '\\\'');
+    const editBtn = canContribute()
+      ? `<button class="popup-edit-btn" onclick="openEditTreeModal('${domKey}')" title="Edit this tree"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>`
       : '';
     html += `<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px">` +
       `<h4 style="margin-bottom:0">${esc(tree['Scientific name'] || '(unknown)')}</h4>` +
@@ -2482,11 +2486,11 @@
     if (tree._future) html += `<div class="future-badge">Future tree</div>`;
 
     const photos = parsePhotos(tree['Photo']);
-    const canAddPhoto = canContribute() && tree['Ref'];
+    const canAddPhoto = canContribute();
     if (!photos.length && canAddPhoto) {
       // No thumbnail to put the "+" on — adding is a desktop paste-a-link
       // task, so a small text link rather than a big photo-sized slot.
-      html += `<a href="#" class="photo-add-link" onclick="addPhotoToExistingTree('${treeRef}'); return false;">+ Add photo</a>`;
+      html += `<a href="#" class="photo-add-link" onclick="addPhotoToExistingTree('${domKey}'); return false;">+ Add photo</a>`;
     }
     if (photos.length) {
       html += `<div class="photos">`;
@@ -2500,10 +2504,10 @@
         const isLast = i === shown.length - 1;
         // Adding a photo is a small corner button on the last thumbnail.
         const addCorner = (isLast && canAddPhoto)
-          ? `<button type="button" class="photo-add-corner" title="Add a photo to this tree" onclick="event.stopPropagation(); addPhotoToExistingTree('${treeRef}'); return false;">+</button>`
+          ? `<button type="button" class="photo-add-corner" title="Add a photo to this tree" onclick="event.stopPropagation(); addPhotoToExistingTree('${domKey}'); return false;">+</button>`
           : '';
         const overflowBadge = (isLast && overflowCount > 0) ? `<div class="photo-overflow-badge">+${overflowCount}</div>` : '';
-        html += `<div class="photo-thumb-wrap"><a class="photo-thumb-link" href="#" data-photos="${photosAttr}" data-index="${i}" onclick="openLightbox('${treeRef}', JSON.parse(this.dataset.photos), +this.dataset.index); return false;"><img src="${thumb}" loading="lazy" referrerpolicy="no-referrer" alt="Tree photo"/></a>${addCorner}${overflowBadge}</div>`;
+        html += `<div class="photo-thumb-wrap"><a class="photo-thumb-link" href="#" data-photos="${photosAttr}" data-index="${i}" onclick="openLightbox('${domKey}', JSON.parse(this.dataset.photos), +this.dataset.index); return false;"><img src="${thumb}" loading="lazy" referrerpolicy="no-referrer" alt="Tree photo"/></a>${addCorner}${overflowBadge}</div>`;
       });
       html += `</div>`;
     }
@@ -2523,16 +2527,16 @@
     // even when there's no value yet.
     if (sizeOn() && !tree._future) {
       const sp = (tree['Spread'] || '').toString().trim();
-      const canSet = canContribute() && tree['Ref'];
+      const canSet = canContribute();
       if (sp || canSet) {
         html += `<div class="prop"><b>Spread:</b> ${sp ? `<span>${esc(sp)} m</span>` : ''}` +
-          (canSet ? `<a href="#" class="set-spread-link" onclick="startSpreadMode('${treeRef}'); return false;">Set spread</a>` : '') +
+          (canSet ? `<a href="#" class="set-spread-link" onclick="startSpreadMode('${domKey}'); return false;">Set spread</a>` : '') +
           `</div>`;
       }
       const ht = (tree['Height'] || '').toString().trim();
       if (ht || canSet) {
         html += `<div class="prop"><b>Height:</b> ${ht ? `<span>${esc(ht)}${/^\d+(\.\d+)?$/.test(ht) ? ' m' : ''}</span>` : ''}` +
-          (canSet ? `<a href="#" class="set-spread-link" onclick="startHeightMode('${treeRef}'); return false;">Set height</a>` : '') +
+          (canSet ? `<a href="#" class="set-spread-link" onclick="startHeightMode('${domKey}'); return false;">Set height</a>` : '') +
           `</div>`;
       }
     }
@@ -2546,7 +2550,7 @@
 
     const tags = parseTags(tree['Tag']);
     if (tags.length) html += `<div class="prop"><b>Tags:</b><div class="tag-pills">${tags.map(tagPill).join('')}</div></div>`;
-    html += row('Ref',              tree['Ref']);
+    html += row('Ref',              treeRefOf(tree));
     html += row('FCF number',       tree['FCF number']);
 
     if (wateringMode && tags.some(isNewTag)) {
@@ -2583,8 +2587,8 @@
     (tree['Photo album'] || '').split(',').map(u => u.trim()).filter(Boolean).forEach(url => {
       links.push(`<a class="album-link" href="${url}" target="_blank" rel="noopener" title="Photo album on Google Photos">${GPHOTOS_ICON}Album</a>`);
     });
-    const ref = tree['Ref'] || '';
-    const formId = `ff-${ref.replace(/\./g, '-')}`;
+    const ref = treeRefOf(tree);
+    const formId = `ff-${treeDomKey(tree).replace(/[^\w-]/g, '-')}`;
     const sciName = (tree['Scientific name'] || '').replace(/'/g, '&#39;');
     const mailSubject = encodeURIComponent(`Feedback on tree ${ref} (${tree['Scientific name'] || ''})`);
     const mailtoHref = `mailto:info@fulhamcemeteryfriends.org.uk?subject=${mailSubject}`;
@@ -2770,7 +2774,7 @@
     const searchTerm = document.getElementById('filter-search').value.trim().toLowerCase();
     if (searchTerm) {
       const haystack = [
-        tree['Ref'], tree['FCF number'], tree['Scientific name'],
+        tree['Ref'], tree['OldRef'], tree['FCF number'], tree['Scientific name'],
         tree['Common name'], tree['Short name'], tree['Other names']
       ].filter(Boolean).join(' ').toLowerCase();
       if (!haystack.includes(searchTerm)) return false;
@@ -3366,7 +3370,14 @@
   // deleted since, or moved before Prev Ref existed — say so rather than
   // doing nothing.
   async function focusTreeFromHistory(ref) {
-    if (!focusTreeByRef(ref) && !(await focusFutureTreeByRef(ref))) {
+    let found = focusTreeByRef(ref) || await focusFutureTreeByRef(ref);
+    if (!found) {
+      // Rows from before #17 keep the OldRef they were logged with, which
+      // changes when the tree moves: follow its moves in History.
+      const current = await resolveStaleRef(ref);
+      found = !!current && (focusTreeByRef(current) || await focusFutureTreeByRef(current));
+    }
+    if (!found) {
       showToast('This tree may have been moved or removed.');
       return;
     }
@@ -4076,29 +4087,41 @@
   let tagifyCondition  = null;
 
   // ── DATA LOADING ─────────────────────────────────────────────────────────────
-  function focusTreeByRef(ref) {
-    // Numeric comparison, not string equality: Ref is a number, and its
-    // formatting can differ between the Trees sheet, a History row and a URL
-    // param (e.g. "123.45670" vs "123.4567") while meaning the same tree.
+  // Does this tree go by `ref` (from a link, History or a reload)? Its
+  // permanent Ref is matched exactly. A legacy lat/lng ref (OldRef, which
+  // always has a '.') is compared as a number, since its formatting can
+  // differ between the sheet, a History row and a URL ("48033.21590" vs
+  // "48033.2159") while meaning the same tree. Before the sheet has an
+  // OldRef column, the legacy ref is still in 'Ref'.
+  function treeMatchesRef(tree, ref) {
+    if (!ref) return false;
+    if (tree['Ref'] && tree['Ref'] === ref) return true;
+    if (String(ref).indexOf('.') === -1) return false;
+    const legacy = tree['OldRef'] !== undefined ? tree['OldRef'] : tree['Ref'];
     const target = parseFloat(ref);
-    if (isNaN(target)) return false;
-    for (const [tree, marker] of [...markers, ...(futureLayerOn ? futureMarkers : [])]) {
-      if (parseFloat(tree['Ref']) === target) {
-        map.setView(marker.getLatLng(), Math.max(map.getZoom(), 18));
-        marker.openPopup();
-        return true;
-      }
-    }
-    return false;
+    return !isNaN(target) && parseFloat(legacy) === target;
   }
 
-  // A shared/bookmarked tree URL (?ref=...) can go stale: Ref is derived from
-  // lat/lng, so repositioning a tree changes it. handleRepositionTree records
-  // the pre-move Ref in History's 'Prev Ref' column on that move's own row,
-  // and forward-rewrites that row's 'Ref' column on every later move of the
-  // same tree — so a direct 'Prev Ref' match gives the tree's current Ref in
-  // one lookup, however many times it's moved since. Returns the current Ref
-  // string, or null if nothing matches (never moved, predates this, deleted).
+  // Pan/zoom to a tree by its Ref (or legacy OldRef) and open its popup.
+  // Permanent Refs are tried first, over every tree, so a legacy match can
+  // never win over one.
+  function focusTreeByRef(ref) {
+    const all = [...markers, ...(futureLayerOn ? futureMarkers : [])];
+    const hit = all.find(([tree]) => tree['Ref'] && tree['Ref'] === ref) ||
+                all.find(([tree]) => treeMatchesRef(tree, ref));
+    if (!hit) return false;
+    const [, marker] = hit;
+    map.setView(marker.getLatLng(), Math.max(map.getZoom(), 18));
+    marker.openPopup();
+    return true;
+  }
+
+  // A link shared before #17 (?ref=<OldRef>) can go stale: OldRef is derived
+  // from lat/lng, so moving a tree changes it. Each move's History row has
+  // the ref before the move ('Prev Ref') and after it ('Ref'); walking those
+  // pairs ends at the tree's current ref — a permanent Ref once it has one,
+  // which never changes again. Returns that ref, or null if nothing matches
+  // (never moved, deleted). Permanent Refs never need this.
   async function resolveStaleRef(ref) {
     const target = parseFloat(ref);
     if (isNaN(target)) return null;
@@ -4123,6 +4146,7 @@
         const hit = moves.find(([prev]) => prev === key);
         if (!hit) break;
         current = hit[1];
+        if (!current || current.indexOf('.') === -1) break; // a permanent Ref: the end
         key = parseFloat(current);
         if (isNaN(key) || seen.has(key)) break;
         seen.add(key);
@@ -4193,7 +4217,7 @@
 
       let openRef = null;
       for (const [tree, marker] of futureMarkers) {
-        if (marker.isPopupOpen()) openRef = tree['Ref'];
+        if (marker.isPopupOpen()) openRef = treeRefOf(tree);
         map.removeLayer(marker);
       }
       futureMarkers.clear();
@@ -4234,8 +4258,7 @@
   // Future trees layer on and open it.
   async function focusFutureTreeByRef(ref) {
     await (futureLoad || loadFutureTrees());
-    const target = parseFloat(ref);
-    const isFutureRef = [...futureMarkers.keys()].some(t => parseFloat(t['Ref']) === target);
+    const isFutureRef = [...futureMarkers.keys()].some(t => treeMatchesRef(t, ref));
     if (!isFutureRef) return false;
     if (!futureLayerOn) setFutureLayer(true);
     return focusTreeByRef(ref);
@@ -4306,7 +4329,7 @@
     // popup was open so it can be reopened on the redrawn marker.
     let openRef = null;
     for (const [tree, marker] of markers) {
-      if (marker.isPopupOpen()) openRef = tree['Ref'];
+      if (marker.isPopupOpen()) openRef = treeRefOf(tree);
       map.removeLayer(marker);
     }
     markers.clear();
@@ -5038,7 +5061,8 @@
     }
     showToast('Adding photo…');
     try {
-      const data = await postToScript({ action: 'appendPhotos', token: readContributorToken(), layer: treeLayer(tree), ref, urls, tree: treeLabel(tree) });
+      const data = await postToScript({ action: 'appendPhotos', token: readContributorToken(), ...treeIdFields(tree), urls, tree: treeLabel(tree) });
+      noteTreeId(tree, data);
       setTreePhotos(tree, parsePhotos(data.photos));
       showToast(urls.length > 1 ? `${urls.length} photos added.` : 'Photo added.');
     } catch (err) {
@@ -5053,7 +5077,7 @@
     if (!tree) return;
     if (!confirm('Remove this photo from the tree? It stays in Google Photos.')) return;
     try {
-      await postToScript({ action: 'removePhoto', token: readContributorToken(), layer: treeLayer(tree), ref: lbRef, url, tree: treeLabel(tree) });
+      noteTreeId(tree, await postToScript({ action: 'removePhoto', token: readContributorToken(), ...treeIdFields(tree), url, tree: treeLabel(tree) }));
     } catch (err) {
       showToast('Failed to remove photo: ' + err.message);
       return;
@@ -5143,7 +5167,7 @@
     if (!tree) return;
     const order = lbPhotos.slice();
     try {
-      await postToScript({ action: 'reorderPhotos', token: readContributorToken(), layer: treeLayer(tree), ref: lbRef, order, tree: treeLabel(tree) });
+      noteTreeId(tree, await postToScript({ action: 'reorderPhotos', token: readContributorToken(), ...treeIdFields(tree), order, tree: treeLabel(tree) }));
     } catch (err) {
       showToast('Failed to save new photo order: ' + err.message);
       lbPhotos = originalOrder;
@@ -5159,16 +5183,51 @@
   let tagifyEditTags      = null;
   let tagifyEditFormField = null;
   let tagifyEditCondition = null;
-  let repositionTarget    = null; // { ref, tree, marker } while choosing a new location
+  let repositionTarget    = null; // { tree, marker } while choosing a new location
 
   function treeLabel(tree) {
     return tree['Scientific name'] || tree['Common name'] || '(unknown)';
   }
 
-  function findTreeByRef(ref) {
-    let found = null;
-    [...markers.keys(), ...futureMarkers.keys()].forEach(t => { if (!found && t['Ref'] === ref) found = t; });
-    return found;
+  // The ref to share or send to the server for this tree: its permanent Ref
+  // once it has one (unchanged by a move), or else its legacy OldRef. Never
+  // ambiguous: an OldRef always contains a '.', a Ref never does.
+  function treeRefOf(tree) {
+    return tree['Ref'] || tree['OldRef'] || '';
+  }
+
+  // A key for finding this tree object again from an onclick's string
+  // argument — never sent to the server as a ref. Falls back to the tree's
+  // coordinates when it has no ref at all (a row typed into the sheet whose
+  // OldRef formula isn't filled in), so its buttons still work, and two
+  // such trees don't both get ''.
+  function treeDomKey(tree) {
+    return treeRefOf(tree) || `${tree['Latitude']},${tree['Longitude']}`;
+  }
+
+  // The tree an onclick's treeDomKey() names.
+  function findTreeByRef(key) {
+    return [...markers.keys(), ...futureMarkers.keys()].find(t => treeDomKey(t) === key) || null;
+  }
+
+  // The server gives a tree its permanent Ref the first time it's changed,
+  // if it hadn't one. Record it, and rebuild the popup so its buttons use
+  // the new key; an open lightbox or edit form follows it too.
+  function noteTreeId(tree, resp) {
+    if (!resp || !resp.id || tree['Ref'] === resp.id) return;
+    const oldKey = treeDomKey(tree);
+    tree['Ref'] = String(resp.id);
+    const newKey = treeDomKey(tree);
+    if (lbRef === oldKey) lbRef = newKey;
+    const editRef = document.getElementById('edit-tree-ref');
+    if (editRef.value === oldKey) editRef.value = newKey;
+    treeMarker(tree)?.setPopupContent(buildPopup(tree));
+  }
+
+  // Sent with every change to an existing tree: its ref, plus where it is,
+  // so the server can still find a row that has no ref yet.
+  function treeIdFields(tree) {
+    return { layer: treeLayer(tree), ref: treeRefOf(tree), lat: tree['Latitude'], lng: tree['Longitude'] };
   }
 
   // Single-value Tagify field (Form, Condition) with suggestions from every tree.
@@ -5256,15 +5315,15 @@
     const form   = document.getElementById('edit-tree-form');
     const btn    = document.getElementById('btn-edit-tree-submit');
     const status = document.getElementById('edit-tree-status');
-    const ref    = document.getElementById('edit-tree-ref').value;
+    const tree   = findTreeByRef(document.getElementById('edit-tree-ref').value);
+    if (!tree) return;
     btn.disabled = true;
     status.textContent = 'Saving…';
 
     const payload = {
       action:           'editTree',
       token:            readContributorToken(),
-      layer:            treeLayer(findTreeByRef(ref)),
-      ref,
+      ...treeIdFields(tree),
       sci:              form.elements['sci'].value.trim(),
       common:           form.elements['common'].value.trim(),
       short_name:       form.elements['short_name'].value.trim(),
@@ -5279,8 +5338,7 @@
     };
     // Spread and Height are only sent while their fields are shown, so they're
     // never blanked by a save made with "Show spread" and "Show height" both off.
-    const editedTree = findTreeByRef(ref);
-    if (sizeOn() && editedTree && !editedTree._future) {
+    if (sizeOn() && !tree._future) {
       for (const [key, label, eg] of [['spread', 'Spread', '12.5'], ['height', 'Height', '18']]) {
         const raw = form.elements[key].value.trim();
         if (raw) {
@@ -5300,11 +5358,11 @@
     payload.tree = payload.sci || payload.common || '(unknown)';
 
     try {
-      await postToScript(payload);
+      const resp = await postToScript(payload);
+      if (resp.id) tree['Ref'] = String(resp.id);
 
       // Update the in-memory tree, its popup and map label to match.
-      const tree = findTreeByRef(ref);
-      if (tree) {
+      {
         tree['Scientific name']   = payload.sci;
         tree['Common name']       = payload.common;
         tree['Short name']        = payload.short_name;
@@ -5344,7 +5402,7 @@
     if (!tree) return;
     if (!confirm(`Delete this tree (${treeLabel(tree)}) from the spreadsheet? This cannot be undone.`)) return;
     try {
-      await postToScript({ action: 'deleteTree', token: readContributorToken(), layer: treeLayer(tree), ref, tree: treeLabel(tree) });
+      await postToScript({ action: 'deleteTree', token: readContributorToken(), ...treeIdFields(tree), tree: treeLabel(tree) });
     } catch (err) {
       showToast('Failed to delete tree: ' + err.message);
       return;
@@ -5472,13 +5530,13 @@
     const spread = String(Math.round(spreadRadiusTo(latlng) * 2 * 10) / 10);
     cancelSpreadMode();
     if (!(parseFloat(spread) > 0)) { showToast('Spread not set: click further from the tree.'); return; }
-    const ref = tree['Ref'];
     const previous = tree['Spread'];
     tree['Spread'] = spread;
     updateSpreadCircles();
     showToast(`Saving spread: ${(+spread).toFixed(1)} m…`);
     try {
-      await postToScript({ action: 'editTree', token: readContributorToken(), layer: treeLayer(tree), ref, spread, tree: treeLabel(tree) });
+      const resp = await postToScript({ action: 'editTree', token: readContributorToken(), ...treeIdFields(tree), spread, tree: treeLabel(tree) });
+      if (resp.id) tree['Ref'] = String(resp.id);
       treeMarker(tree)?.setPopupContent(buildPopup(tree));
       showToast(`Spread set to ${(+spread).toFixed(1)} m`);
     } catch (err) {
@@ -5679,12 +5737,12 @@
     const { tree } = heightTarget;
     const height = String(Math.round(distance * 10) / 10);
     cancelHeightMode();
-    const ref = tree['Ref'];
     const previous = tree['Height'];
     tree['Height'] = height;
     showToast(`Saving height: ${(+height).toFixed(1)} m…`);
     try {
-      await postToScript({ action: 'editTree', token: readContributorToken(), layer: treeLayer(tree), ref, height, tree: treeLabel(tree) });
+      const resp = await postToScript({ action: 'editTree', token: readContributorToken(), ...treeIdFields(tree), height, tree: treeLabel(tree) });
+      if (resp.id) tree['Ref'] = String(resp.id);
       treeMarker(tree)?.setPopupContent(buildPopup(tree));
       updateLabels();
       showToast(`Height set to ${(+height).toFixed(1)} m${note}`);
@@ -5713,13 +5771,12 @@
   L.DomEvent.disableScrollPropagation(document.getElementById('height-panel'));
 
   function startReposition() {
-    const ref  = document.getElementById('edit-tree-ref').value;
-    const tree = findTreeByRef(ref);
+    const tree = findTreeByRef(document.getElementById('edit-tree-ref').value);
     if (!tree) return;
     const marker = treeMarker(tree);
     closeEditTreeModal();
     marker.closePopup();
-    repositionTarget = { ref, tree, marker };
+    repositionTarget = { tree, marker };
     document.getElementById('map').classList.add('add-mode');
     const toast = document.getElementById('add-toast');
     const verb = window.innerWidth <= 767 ? 'Tap' : 'Click';
@@ -5887,17 +5944,21 @@
     } else if (repositionTarget) {
       const lat = e.latlng.lat.toFixed(7);
       const lng = e.latlng.lng.toFixed(7);
-      const { ref, tree, marker } = repositionTarget;
+      const { tree, marker } = repositionTarget;
       const oldLatLng = marker.getLatLng();
       cancelReposition();
       marker.setLatLng([parseFloat(lat), parseFloat(lng)]);
       updateSpreadCircles(); // the canopy circle moves with the marker
-      postToScript({ action: 'repositionTree', token: readContributorToken(), layer: treeLayer(tree), ref, lat, lng, tree: treeLabel(tree) })
+      // The server finds the tree by its ref, or by where it was before the
+      // move (fromLat/fromLng) — the new lat/lng match nothing there yet.
+      const { layer, ref, lat: fromLat, lng: fromLng } = treeIdFields(tree);
+      postToScript({ action: 'repositionTree', token: readContributorToken(), layer, ref, lat, lng, fromLat, fromLng, tree: treeLabel(tree) })
         .then(data => {
-          // Ref is derived from the coordinates, so the tree has a new one.
           tree['Latitude']  = lat;
           tree['Longitude'] = lng;
-          if (data.ref) tree['Ref'] = String(data.ref);
+          // A permanent Ref doesn't change with a move; a tree moved for the
+          // first time without one gets one now.
+          if (data.id) tree['Ref'] = String(data.id);
           marker.setPopupContent(buildPopup(tree));
           showToast('Tree repositioned.');
         })
